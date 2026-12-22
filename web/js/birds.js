@@ -116,7 +116,7 @@ void main(){vec3 v=normalize(vP-uCam),n=vN/max(length(vN),1e-4);if(dot(n,v)>0.)n
  c+=soft*tint*(env*(fr*1.15+.060*sheen)*inner+uSunCol*sh*sp*(fr+.05)*1.2);
  if(uLod>1.5)c=mix(c,alb/PI*ambient(vec3(0,.5,0))*1.2,.4);
  c+=uSunCol*sh*vec3(.075,.060,.045)*pow(1.-co,2.6)*sat(.35+.65*dot(v,uSun))*sat(nl+.55)*(uLod>1.5?0.:1.); // the sun catches the loose edges of the plumage
- {float dy=length(vP-uYou.xyz),w=uYou.w*smoothstep(uWave.x,uWave.x*.7-2.,dy)*smoothstep(95.,20.,dy),fr=uWave.y*exp(-sq((dy-uWave.x)/(1.2+.14*uWave.x)));c+=vec3(1.,.60,.24)*uGlow*(w*(uLod>1.5?.17:.05+.85*pow(1.-co,2.6))+fr*(uLod>1.5?.6:.25+1.1*pow(1.-co,2.)));} // in tune: the birds that move as one with you catch the same light
+ {float dy=length(vP-uYou.xyz),w=uYou.w*smoothstep(uWave.x,uWave.x*.7-2.,dy)*smoothstep(95.,20.,dy),fr=uWave.y*exp(-sq((dy-uWave.x)/(1.2+.14*uWave.x)));c+=vec3(1.,.60,.24)*uGlow*(w*(uLod>1.5?.17:1.25*pow(1.-co,4.5))+fr*(uLod>1.5?.6:.25+1.1*pow(1.-co,2.)));} // in tune: the birds that move as one with you catch the same light
  c+=vec3(1.,.52,.17)*uGlow*vI.z*(uLod>1.5?.55:.10+.9*pow(1.-co,2.));
  O=vec4(inAir(c,vP),vA);}`;
 export class Birds {
@@ -149,7 +149,7 @@ export class Birds {
     for (let i = 0; i < n; i++) {
       const D = Q[i]; if (D > 1e8 || i === hide || (D < max(.16, clear) && i !== f.pilot.i)) continue; const I = i * 3, x = p[I] + v[I] * lead, y = p[I + 1] + v[I + 1] * lead, z = p[I + 2] + v[I + 2] * lead, L = D < r0 ? 0 : D < r1 ? 1 : 2;
       const d = M[L].d, o = c[L]++ * 16; d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = f.phase[i] + lead * f.kind.set.beat * 6.8; d[o + 4] = v[I]; d[o + 5] = v[I + 1]; d[o + 6] = v[I + 2]; d[o + 7] = f.flap[i]; d[o + 8] = u[I]; d[o + 9] = u[I + 1]; d[o + 10] = u[I + 2]; d[o + 11] = f.fold[i];
-      d[o + 12] = f.depth[i]; d[o + 13] = f.quirk[i]; d[o + 14] = gi && f.id[i] === gi && i !== f.pilot.i ? Math.min(1, f.ic[i] * 1.3) * Math.exp(-Math.max(0, gt - f.ia[i]) * 2.4) : 0; const st = Math.min(1, Math.hypot(steer[I], steer[I + 1], steer[I + 2]) / 26); d[o + 15] = st * 1.6;
+      d[o + 12] = f.depth[i]; d[o + 13] = f.quirk[i]; d[o + 14] = i === f.pilot.i ? this.me || 0 : gi && f.id[i] === gi ? Math.min(1, f.ic[i] * 1.3) * Math.exp(-Math.max(0, gt - f.ia[i]) * 2.4) : 0; const st = Math.min(1, Math.hypot(steer[I], steer[I + 1], steer[I + 2]) / 26); d[o + 15] = st * 1.6;
     }
     for (let L = 0; L < 3; L++) { M[L].g.instanceCount = c[L]; M[L].b.clearUpdateRanges(); M[L].b.addUpdateRange(0, c[L] * 16); M[L].b.needsUpdate = true; }
     f.hunters.forEach((K, k) => { const h = this.hawks[k]; h.o.visible = !!K.on; if (K.on) { h.d.set([K.p[0] + K.v[0] * lead, K.p[1] + K.v[1] * lead, K.p[2] + K.v[2] * lead, K.phase, K.v[0], K.v[1], K.v[2], K.flap * .8, K.u[0], K.u[1], K.u[2], K.fold, 0, .5, 0, .2]); h.b.needsUpdate = true; } });
