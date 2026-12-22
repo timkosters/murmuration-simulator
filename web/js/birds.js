@@ -43,7 +43,7 @@ void main(){float ph=iP.w,am=iF.w,fo=iU.w;vec3 p=position,n=aN;float sd=aW.w;
  vec3 F=normalize(iF.xyz),Up=normalize(iU.xyz-F*dot(iU.xyz,F)),R=cross(Up,F);R=normalize(R);vU=Up;
  vec3 c=iP.xyz;float d=length(c-uCam);float far=smoothstep(30.,130.,d);if(sd==0.)p.xy*=1.+1.3*far;float big=1.+1.25*far,px=.40*uSize*big*uPx/max(d,.1),k=1.;
  if(px<uMinPx){k=uMinPx/px;}vA=pow(1./k,.30);
- vec3 q=(R*p.x+Up*p.y+F*p.z)*uScale*k*big;vP=c+q;vN=R*n.x+Up*n.y+F*n.z;vUV=aUV;vK=aK;vI=iM;vL=p;
+ vec3 q=(R*p.x+Up*p.y+F*p.z)*uScale*k*big;vP=c+q;vN=R*n.x+Up*n.y+F*n.z;vUV=aUV;vK=aK;vI=iM;vL=p;if(sd==0.)vL.y+=.0045*am*dn;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`;
 const F = /* glsl */`
 in vec3 vP,vN,vL;in vec2 vUV;in vec3 vK;flat in vec4 vI;flat in vec3 vU;in float vA;uniform float uLod,uHawk,uMirror,uGlow,uArt;uniform vec4 uYou;uniform vec3 uUp,uLo,uHd;
