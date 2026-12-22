@@ -35,7 +35,7 @@ export class Flock {
   become(bird, place = BIRDS[bird].home, seed = 7) { this.bird = bird; this.kind = BIRDS[bird]; this.placeKey = place; this.place = PLACES[place]; this.hunter = HUNTERS[this.place.hunter]; this.reset(seed); }
   reset(seed = 7) {
     const { n, p, v, u, o } = this, r = this.rand = rng(seed * 7919 + 13); this.x.reseed(seed);
-    const Kd = this.kind, hy = Kd.hy, V = Kd.set.V0 / 12; this.set.fill(0);
+    const Kd = this.kind, hy = Kd.hy, V = Kd.set.V0 / 12; this.set.fill(0); this.dread = 0; this.calmed = true;
     Object.assign(o, { spacing: Kd.spacing, hy, pi: -1, sunx: -.7, suny: .1, sunz: .7, ...Kd.set, ...this.place.set }); this.warm = (this.place.warm || []).map(([x, z, r, w], k) => ({ x, z, r, w, x0: x, z0: z, k })); this.air(0);
     for (const a of [this.soc, this.steer, this.idea, this.ic, this.ia, this.al, this.zig, this.rest, this.edge, this.fold, this.depth]) a.fill(0); this.it.fill(-99); this.id.fill(0); this.dead.fill(0); this.flap.fill(.6); this.reached.fill(0);
     for (let i = 0; i < n; i++) {
@@ -76,6 +76,12 @@ export class Flock {
   pickPrey() { let b = 0, bs = -1e9; const P = this.pilot; for (let k = 0; k < 260; k++) { const i = floor(this.rand() * this.n); if (this.dead[i]) continue; const s = this.edge[i] * 1.5 + min(2, this.d1[i]) * .6 + this.rand(); if (s > bs) { bs = s; b = i; } } if (P.i >= 0 && P.on) { if (this.edge[P.i] > .6 && this.d1[P.i] > 1.5) b = P.i; else { const j = this.nb[P.i * 7 + floor(this.rand() * 7)]; if (j >= 0 && !this.dead[j]) b = j; } } return b; } // when you are flying, it comes for you or for the bird beside you
   callFalcon(wait = 3, bouts = 3) { const S = this.stats, H = this.hunter, a = this.rand() * 6.28; if (this.falcon.on) return; for (let k = 0; k < H.n; k++) { const F = this.hunters[k], b = a + k * PI; Object.assign(F, { on: 1, p: [S.cx + 190 * cos(b), max(8, S.cy + H.H[k] + 15), S.cz + 190 * sin(b)], v: [-15 * cos(b), 0, -15 * sin(b)], mode: 'wait', t: 0, wait: wait + k * H.gap, bouts: 0, maxBouts: bouts, tries: 0 }); } }
   flyFalcon(dt) { const o = this.o, H = this.hunter; this.hunters.forEach((F, k) => { if (k < H.n) this.hunt(F, dt); const s = k ? '2' : ''; o['fon' + s] = F.on; if (F.on) { o['fx' + s] = F.p[0]; o['fy' + s] = F.p[1]; o['fz' + s] = F.p[2]; o['fvx' + s] = F.v[0]; o['fvy' + s] = F.v[1]; o['fvz' + s] = F.v[2]; } }); }
+  // A flock knows before you do. As a hunter circles in the birds bunch up, and nervous ripples run in from the side it is on; once it leaves they loosen again.
+  brace(dt) {
+    const F = this.falcon, k = this.kind.set, left = F.on && F.mode === 'wait' && !F.bouts ? F.wait - F.t : F.on && F.mode !== 'leave' ? 0 : 99, to = sstep(11, 2, left), d = this.dread = (this.dread || 0) + (to - (this.dread || 0)) * min(1, dt * (to > (this.dread || 0) ? 1.6 : .3)); if (d < .002 && this.calmed) return; this.calmed = d < .002;
+    this.set[SET.indexOf('spacing')] = this.kind.spacing * (1 - .24 * d); this.set[SET.indexOf('coh')] = k.coh * (1 + 1.1 * d); this.set[SET.indexOf('edgec')] = k.edgec * (1 + .7 * d); this.set[SET.indexOf('mass')] = k.mass * (1 + 2.2 * d);
+    if (left < 99 && left > 0) for (const m of [8, 5.5, 3.5, 2, 1]) if (left <= m && left + dt > m) this.startle(this.near(F.p[0], F.p[1], F.p[2], 60), .42 + .05 * (8 - m));
+  }
   // Every hunter waits, attacks and climbs away; how high it waits, how it comes in and how long it stays on a bird is its own
   hunt(F, dt) {
     const S = this.stats, H = this.hunter; if (!F.on) return; F.t += dt; const P = F.p, V = F.v, cx = S.cx, cy = S.cy, cz = S.cz, vs = this.kind.set.V0 / 12, up = H.H[F.k]; let tx, ty, tz, sp, k = 2.2;
@@ -83,7 +89,7 @@ export class Flock {
     else if (F.mode === 'stoop') {
       const I = F.target * 3, d = hypot(this.p[I] - P[0], this.p[I + 1] - P[1], this.p[I + 2] - P[2]), lead = min(1.2, d / 40); tx = this.p[I] + this.v[I] * lead; ty = this.p[I + 1] + this.v[I + 1] * lead; tz = this.p[I + 2] + this.v[I + 2] * lead; sp = (H.sp + H.dive * sstep(0, 1.8, F.t)) * vs; k = H.k;
       if (d < 1.1) { const lost = this.edge[F.target] > .62 && this.d1[F.target] > 1.6 * this.kind.spacing / .93, tired = H.tries > 1 && F.tries > 1 && this.edge[F.target] > .4 && this.rand() < .35; if (!this.dead[F.target] && (lost || tired)) { this.dead[F.target] = 1; this.falcon.caught = F.target; F.tries = 99; } if (++F.tries >= H.tries) { F.mode = 'climb'; F.t = 0; } else { F.t = .5; F.target = this.pickPrey(); } } if (F.t > 7) { F.mode = 'climb'; F.t = 0; }
-    } else { tx = cx + V[0] * 4; ty = max(6, cy + up + 4); tz = cz + V[2] * 4; sp = 23 * vs; if (F.t > 5) { F.mode = 'wait'; F.t = 0; F.wait = 4 + 5 * this.rand() + F.k * H.gap; if (++F.bouts >= F.maxBouts) { F.mode = 'leave'; } } }
+    } else if (F.mode === 'climb') { tx = cx + V[0] * 4; ty = max(6, cy + up + 4); tz = cz + V[2] * 4; sp = 23 * vs; if (F.t > 5) { F.mode = 'wait'; F.t = 0; F.wait = 4 + 5 * this.rand() + F.k * H.gap; if (++F.bouts >= F.maxBouts) { F.mode = 'leave'; } } }
     if (F.mode === 'leave' && F.t > 9) { F.on = 0; F.bouts = 0; return; }
     if (F.mode === 'leave') { const a = Math.atan2(P[2] - cz, P[0] - cx); tx = P[0] + 60 * cos(a); ty = max(30, cy + up); tz = P[2] + 60 * sin(a); sp = 22 * vs; }
     const dx = tx - P[0], dy = ty - P[1], dz = tz - P[2], dl = hypot(dx, dy, dz) + 1e-3; let ax = (dx / dl * sp - V[0]) * k, ay = (dy / dl * sp - V[1]) * k, az = (dz / dl * sp - V[2]) * k; const al = hypot(ax, ay, az), m = F.mode === 'stoop' ? H.m : 26; if (al > m) { ax *= m / al; ay *= m / al; az *= m / al; }
@@ -93,7 +99,7 @@ export class Flock {
   }
   step(stride = 3) {
     const o = this.o, P = this.pilot; this.t += DT; o.t = this.t; o.tick = this.tick;
-    if (!o.roost) this.mind(DT); this.flyFalcon(DT); if (this.warm.length) this.air(DT);
+    if (!o.roost) this.mind(DT); this.flyFalcon(DT); this.brace(DT); if (this.warm.length) this.air(DT);
     o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && !this.dead[P.i]) { this.swerve(DT); this.loosen(o); } if (o.pon && P.hand > 0 && !P.id) this.help(o); if (o.pon && !this.dead[P.i]) this.leash(o);
     this.x.step(this.tick % stride, stride, DT); this.tick++; if (this.tick % stride === 0) this.checks = this.stats.pairs * 60 / stride; // distances worked out per second, over a full pass
     P.pull[0] = this.stats.plx; P.pull[1] = this.stats.ply; P.pull[2] = this.stats.plz;
