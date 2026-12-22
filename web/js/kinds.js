@@ -5,25 +5,25 @@ export const BIRDS = {
     name: 'Starling', latin: 'Sturnus vulgaris', home: 'marsh', art: 0, size: 1,
     line: 'The classic. Rolls into its turns, glides between bursts, and pours into the reeds at dark.',
     length: 21, weight: 80, turn: 'bird by bird',
-    spacing: .93, hy: 62, set: { V0: 12, floor: 16, ceil: 125, range: 135, air: 1.05, coh: 1.7, edgec: 4.6, ali: 15, copy: .34, mass: 7.5, sep: 21, beat: 9.2, glide: 1, lag: .058, lim: 19, rollr: 8.5, vlo: 6.5, vhi: 21, veer: 0, jink: 0, wheel: 0 },
+    spacing: .93, hy: 62, ring: .20, set: { V0: 12, floor: 16, ceil: 125, range: 135, air: 1.05, coh: 1.7, edgec: 4.6, ali: 15, copy: .34, mass: 7.5, sep: 21, beat: 9.2, glide: 1, lag: .058, lim: 19, rollr: 8.5, vlo: 6.5, vhi: 21, veer: 0, jink: 0, wheel: 0 },
   },
   dunlin: {
     name: 'Dunlin', latin: 'Calidris alpina', home: 'flats', art: 1, size: .94,
     line: 'Fast, low and tight. White below and brown above, so the whole flock flashes as it rolls.',
     length: 18, weight: 48, turn: 'about three times faster than reflexes',
-    spacing: .82, hy: 27, set: { V0: 15.5, floor: 0, ceil: 80, range: 112, air: .75, coh: 1.8, edgec: 5.2, ali: 19, copy: .42, mass: 8.5, sep: 22, beat: 12.5, glide: 0, lag: .012, lim: 27, rollr: 13, vlo: 9, vhi: 26, veer: 0, jink: 0, wheel: 0 },
+    spacing: .82, hy: 27, ring: .24, set: { V0: 15.5, floor: 0, ceil: 80, range: 112, air: .75, coh: 1.8, edgec: 5.2, ali: 19, copy: .42, mass: 8.5, sep: 22, beat: 12.5, glide: 0, lag: .012, lim: 27, rollr: 13, vlo: 9, vhi: 26, veer: 0, jink: 0, wheel: 0 },
   },
   budgie: {
     name: 'Budgerigar', latin: 'Melopsittacus undulatus', home: 'desert', art: 2, size: .86,
     line: 'Quick and never still. Jinks without warning, and always dodges to the right.',
     length: 18, weight: 30, turn: 'bird by bird, with sudden jinks',
-    spacing: .88, hy: 46, set: { V0: 11.4, floor: 10, ceil: 175, range: 118, air: 1.25, coh: 1.6, edgec: 4.1, ali: 14, copy: .34, mass: 8, sep: 25, beat: 12.5, glide: .7, lag: .05, lim: 26, rollr: 12.5, vlo: 5.5, vhi: 21, veer: .45, jink: .004, wheel: 0 },
+    spacing: .88, hy: 46, ring: .24, set: { V0: 11.4, floor: 10, ceil: 175, range: 118, air: 1.25, coh: 1.6, edgec: 4.1, ali: 14, copy: .34, mass: 8, sep: 25, beat: 12.5, glide: .7, lag: .05, lim: 26, rollr: 12.5, vlo: 5.5, vhi: 21, veer: .45, jink: .004, wheel: 0 },
   },
   quelea: {
     name: 'Red-billed quelea', latin: 'Quelea quelea', home: 'savanna', art: 3, size: .68,
     line: 'The most numerous wild bird on Earth. The flock rolls like smoke: the back keeps climbing over the front.',
     length: 12, weight: 19, turn: 'as a rolling wave',
-    spacing: .42, hy: 38, set: { V0: 10.8, floor: 10, ceil: 130, range: 125, air: .95, coh: 1.4, edgec: 4.0, ali: 15.5, copy: .36, mass: 8.5, sep: 27, beat: 16, glide: .3, lag: .045, lim: 22, rollr: 11, vlo: 5.5, vhi: 19, veer: 0, jink: 0, wheel: .2 },
+    spacing: .42, hy: 38, ring: .22, set: { V0: 10.8, floor: 10, ceil: 130, range: 125, air: .95, coh: 1.4, edgec: 4.0, ali: 15.5, copy: .36, mass: 8.5, sep: 27, beat: 16, glide: .3, lag: .045, lim: 22, rollr: 11, vlo: 5.5, vhi: 19, veer: 0, jink: 0, wheel: .2 },
   },
 };
 // R: how wide it circles, H: height above or below the flock while it waits, tries: how often it comes round again before it climbs away

@@ -46,7 +46,7 @@ void main(){float ph=iP.w,am=iF.w,fo=iU.w;vec3 p=position,n=aN;float sd=aW.w;
  vec3 q=(R*p.x+Up*p.y+F*p.z)*uScale*k*big;vP=c+q;vN=R*n.x+Up*n.y+F*n.z;vUV=aUV;vK=aK;vI=iM;vL=p;if(sd==0.)vL.y+=.0045*am*dn;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`;
 const F = /* glsl */`
-in vec3 vP,vN,vL;in vec2 vUV;in vec3 vK;flat in vec4 vI;flat in vec3 vU;in float vA;uniform float uLod,uHawk,uMirror,uGlow,uArt;uniform vec4 uYou;uniform vec3 uUp,uLo,uHd;
+in vec3 vP,vN,vL;in vec2 vUV;in vec3 vK;flat in vec4 vI;flat in vec3 vU;in float vA;uniform float uLod,uHawk,uMirror,uGlow,uArt;uniform vec4 uYou;uniform vec2 uWave;uniform vec3 uUp,uLo,uHd;
 vec3 iri(float c,float h){return .5+.5*cos(6.2831*(c*vec3(1.,1.05,1.2)*1.15+vec3(.02,.36,.62)+h));}
 void main(){vec3 v=normalize(vP-uCam),n=vN/max(length(vN),1e-4);if(dot(n,v)>0.)n=-n;float kind=vK.x,t=length(vP-uCam);
  vec3 alb=vec3(.022,.020,.022);float gloss=.5,thin=0.,sheen=.0,hue=0.;float seed=vI.y;float px=fwidth(vUV.y);bool below=dot(n,vU)<0.;
@@ -116,7 +116,7 @@ void main(){vec3 v=normalize(vP-uCam),n=vN/max(length(vN),1e-4);if(dot(n,v)>0.)n
  c+=soft*tint*(env*(fr*1.15+.060*sheen)*inner+uSunCol*sh*sp*(fr+.05)*1.2);
  if(uLod>1.5)c=mix(c,alb/PI*ambient(vec3(0,.5,0))*1.2,.4);
  c+=uSunCol*sh*vec3(.075,.060,.045)*pow(1.-co,2.6)*sat(.35+.65*dot(v,uSun))*sat(nl+.55)*(uLod>1.5?0.:1.); // the sun catches the loose edges of the plumage
- {float w=uYou.w*smoothstep(4.+32.*uYou.w,1.5,length(vP-uYou.xyz));c+=vec3(1.,.60,.24)*uGlow*w*(uLod>1.5?.045:.50*pow(1.-co,3.2));} // in tune: the birds that move as one with you catch the same light
+ {float dy=length(vP-uYou.xyz),w=uYou.w*smoothstep(uWave.x,uWave.x*.7-2.,dy)*smoothstep(95.,20.,dy),fr=uWave.y*exp(-sq((dy-uWave.x)/(1.2+.14*uWave.x)));c+=vec3(1.,.60,.24)*uGlow*(w*(uLod>1.5?.17:.05+.85*pow(1.-co,2.6))+fr*(uLod>1.5?.6:.25+1.1*pow(1.-co,2.)));} // in tune: the birds that move as one with you catch the same light
  c+=vec3(1.,.52,.17)*uGlow*vI.z*(uLod>1.5?.55:.10+.9*pow(1.-co,2.));
  O=vec4(inAir(c,vP),vA);}`;
 export class Birds {
@@ -142,12 +142,12 @@ export class Birds {
   }
   // lead: how far past the last physics step we are drawing, in seconds
   update(cam, lead, hide = -1, near = 1) {
-    const f = this.f, { p, v, u, steer } = f, n = f.n, M = this.meshes, c = this.count, gi = this.glowId, gt = this.glowT, Q = this.dist, H = this.hist ??= new Int32Array(512); c.fill(0); H.fill(0); const cx = cam.x, cy = cam.y, cz = cam.z;
+    const clear = this.clear || 0, max = Math.max, f = this.f, { p, v, u, steer } = f, n = f.n, M = this.meshes, c = this.count, gi = this.glowId, gt = this.glowT, Q = this.dist, H = this.hist ??= new Int32Array(512); c.fill(0); H.fill(0); const cx = cam.x, cy = cam.y, cz = cam.z;
     for (let i = 0; i < n; i++) { if (f.dead[i]) { Q[i] = 1e9; continue; } const I = i * 3; Q[i] = Math.sqrt((p[I] + v[I] * lead - cx) ** 2 + (p[I + 1] + v[I + 1] * lead - cy) ** 2 + (p[I + 2] + v[I + 2] * lead - cz) ** 2); H[Math.min(511, Q[i] * 16 | 0)]++; }
     // the detailed models go to the nearest birds, as many as the budget allows and no further than needed
     let k = 0, q = 0, r0 = 0, r1 = 0; while (k < 511 && q + H[k] <= this.cap[0]) q += H[k++]; r0 = Math.min(k / 16, 4.4 * near); k = 0; q = 0; while (k < 511 && q + H[k] <= this.cap[1]) q += H[k++]; r1 = Math.min(k / 16, 27 * near); this.r0 = r0; this.r1 = r1;
     for (let i = 0; i < n; i++) {
-      const D = Q[i]; if (D > 1e8 || i === hide || (D < .16 && i !== f.pilot.i)) continue; const I = i * 3, x = p[I] + v[I] * lead, y = p[I + 1] + v[I + 1] * lead, z = p[I + 2] + v[I + 2] * lead, L = D < r0 ? 0 : D < r1 ? 1 : 2;
+      const D = Q[i]; if (D > 1e8 || i === hide || (D < max(.16, clear) && i !== f.pilot.i)) continue; const I = i * 3, x = p[I] + v[I] * lead, y = p[I + 1] + v[I + 1] * lead, z = p[I + 2] + v[I + 2] * lead, L = D < r0 ? 0 : D < r1 ? 1 : 2;
       const d = M[L].d, o = c[L]++ * 16; d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = f.phase[i] + lead * f.kind.set.beat * 6.8; d[o + 4] = v[I]; d[o + 5] = v[I + 1]; d[o + 6] = v[I + 2]; d[o + 7] = f.flap[i]; d[o + 8] = u[I]; d[o + 9] = u[I + 1]; d[o + 10] = u[I + 2]; d[o + 11] = f.fold[i];
       d[o + 12] = f.depth[i]; d[o + 13] = f.quirk[i]; d[o + 14] = gi && f.id[i] === gi && i !== f.pilot.i ? Math.min(1, f.ic[i] * 1.3) * Math.exp(-Math.max(0, gt - f.ia[i]) * 2.4) : 0; const st = Math.min(1, Math.hypot(steer[I], steer[I + 1], steer[I + 2]) / 26); d[o + 15] = st * 1.6;
     }

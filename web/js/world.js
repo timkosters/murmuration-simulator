@@ -7,7 +7,7 @@ function noise() {
 }
 export const U = {
   uNoise: { value: noise() }, uLut: { value: null }, uCA: { value: null }, uC0: { value: null }, uC1: { value: null }, uEl: { value: 0 }, uCmix: { value: 0 }, uCs: { value: new T.Vector2(1, 1) }, uTime: { value: 0 }, uMist: { value: .004 }, uHaze: { value: 1 / 9500 }, uFlat: { value: 0 },
-  uSun: { value: new T.Vector3() }, uSunCol: { value: new T.Vector3() }, uAmb: { value: new T.Vector3() }, uCam: { value: new T.Vector3() }, uRefl: { value: null }, uM1: { value: null }, uM2: { value: null }, uFields: { value: null }, uReed: { value: null }, uReedSide: { value: null }, uTuft: { value: null }, uRes: { value: new T.Vector2(1, 1) }, uWind: { value: .5 }, uMirror: { value: 0 }, uTrees: { value: null }, uFocal: { value: 1000 }, uFade: { value: 0 }, uGlow: { value: 0 }, uCool: { value: 0 }, uNear: { value: 0 }, uYou: { value: new T.Vector4(0, 0, 0, 0) }, uKind: { value: new T.Vector3(1, 0, 0) }, uDust: { value: new T.Vector4(1, 1, 1, 0) }, uBounce: { value: new T.Vector3(.045, .045, .045) }, uGust: { value: new T.Vector4(1, 0, 0, 0) },
+  uSun: { value: new T.Vector3() }, uSunCol: { value: new T.Vector3() }, uAmb: { value: new T.Vector3() }, uCam: { value: new T.Vector3() }, uRefl: { value: null }, uM1: { value: null }, uM2: { value: null }, uFields: { value: null }, uReed: { value: null }, uReedSide: { value: null }, uTuft: { value: null }, uRes: { value: new T.Vector2(1, 1) }, uWind: { value: .5 }, uMirror: { value: 0 }, uTrees: { value: null }, uFocal: { value: 1000 }, uFade: { value: 0 }, uGlow: { value: 0 }, uCool: { value: 0 }, uNear: { value: 0 }, uYou: { value: new T.Vector4(0, 0, 0, 0) }, uWave: { value: new T.Vector2(0, 0) }, uKind: { value: new T.Vector3(1, 0, 0) }, uDust: { value: new T.Vector4(1, 1, 1, 0) }, uBounce: { value: new T.Vector3(.045, .045, .045) }, uGust: { value: new T.Vector4(1, 0, 0, 0) },
 };
 export const mat = (o) => { const u = { ...U, ...(o.uniforms || {}) }; return new T.ShaderMaterial({ ...o, uniforms: u, glslVersion: T.GLSL3, vertexShader: COMMON + o.vertexShader, fragmentShader: 'layout(location=0) out vec4 O;\n' + COMMON + o.fragmentShader }); };
 const tables = {}, packs = { 'tables.js': () => import('../data/tables.js'), 'tables-trees.js': () => import('../data/tables-trees.js'), 'tables-away.js': () => import('../data/tables-away.js') }; export const buf = async (n, from = 'tables.js') => { tables[from] ??= packs[from](); const z = Uint8Array.from(atob((await tables[from]).default[n]), c => c.charCodeAt(0)); return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); };
@@ -71,7 +71,14 @@ export class World {
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.inv = { value: new T.Matrix4() };
     const m = mat({ uniforms: { uInv: this.inv }, depthWrite: false, depthTest: false, vertexShader: `uniform mat4 uInv;out vec3 vD;void main(){gl_Position=vec4(position.xy,1.,1.);vec4 a=uInv*vec4(position.xy,-1.,1.),b=uInv*vec4(position.xy,1.,1.);vD=b.xyz/b.w-a.xyz/a.w;}`,
-      fragmentShader: `in vec3 vD;void main(){vec3 d=normalize(vD);vec3 c=sky(d)+sunDisc(d);float f=1.-exp(-max(0.,uHaze*9.)*0.);O=vec4(c,1.);}` });
+      fragmentShader: `in vec3 vD;uniform float uMirror;
+// the heaped clouds are baked soft; seen directly they get their ragged edges and folds back. Thin high cloud is left alone
+float puff(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){float n=vn(p);s+=a*(i<2?n:1.-abs(2.*n-1.)*.9);p=mat2(1.75,1.1,-1.1,1.75)*p+5.3;a*=.52;}return s;}
+float thick(vec3 d){float e=asin(clamp(d.y,0.,1.));vec2 p=vec2(atan(d.x,-d.z)/(2.*PI)+1.,1.-sqrt(e/(PI*.5)));p.x=fract(mix(p.x,1.28333-p.x,uKind.y));return smoothstep(.40,.80,texture(uCA,p).r);}
+vec4 heaped(vec3 d){vec4 k=cloud(d);if(d.y<.02||uMirror>.5)return k;vec3 s=normalize(cross(d,vec3(0,1,0))+1e-5),u=cross(s,d)*(.4+.6*d.y);float wide=thick(d);for(int i=0;i<8;i++){float t=float(i)*PI*.25,o=float(i&1);wide=max(wide,thick(normalize(d+(s*cos(t)+u*sin(t))*mix(.045,.085,o)))*mix(1.,.75,o));}
+ float m=smoothstep(.05,.55,wide)*smoothstep(.05,.30,d.y);if(m<.01)return k;vec2 q=d.xz/(d.y+.16)*8.,w=(vec2(fbm(q),fbm(q+31.7))-.47)*.10+(vec2(vn(q*.45+3.),vn(q*.45+17.))-.5)*.09;vec4 c=cloud(normalize(d+vec3(w.x,(w.x-w.y)*.3,w.y)*m));
+ float f=puff(q*2.4+9.)-.56,a=sat(c.a+f*4.*c.a*(1.-c.a)*m);a=mix(a,mix(a*.55,1.,smoothstep(.28,.72,a)),m);c.rgb*=a/max(c.a,2e-3)*(1.+f*.36*m);c.a=a;return c;}
+void main(){vec3 d=normalize(vD);vec4 k=heaped(d);O=vec4(air(d)*(1.-k.a)+k.rgb+sunDisc(d),1.);}` });
     const q = new T.Mesh(g, m); q.frustumCulled = false; q.renderOrder = -10; this.sky = q; this.scene.add(q);
   }
   makeGround(h16) {

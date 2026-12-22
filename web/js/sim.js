@@ -14,6 +14,7 @@ const ST = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'polar', 'nnd', 'alarm', 'turn',
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
+const HELP = .8; // how firm the steadying hand is, 0 to 1
 export class Flock {
   constructor(seed = 7, bird = 'starling', place) {
     const X = this.x = new WebAssembly.Instance(mod, {}).exports, B = X.memory.buffer, F = (n, k) => new Float32Array(B, X['ptr_' + n](), k), n = this.n = N;
@@ -41,7 +42,7 @@ export class Flock {
     }
     Object.assign(this.stats, { cx: 0, cy: hy, cz: 0, vx: 0, vy: 0, vz: -12 * V, nnd: 1.1, live: n, polar: 1 });
     this.t = 0; this.tick = 0; this.auto = 1; this.nextIdea = 2; this.ideaId = 0; this.ideas = new Map(); this.last = null;
-    this.pilot = { i: -1, on: false, x: 0, y: 0, will: 0, conv: 0, steady: 0, alone: 0, pull: [0, 0, 0], id: 0, followers: 0, coh: 0, tune: new Float32Array(7), go: [0, 0, -1], off: 0, step: 0 };
+    this.pilot = { i: -1, on: false, x: 0, y: 0, will: 0, conv: 0, steady: 0, alone: 0, pull: [0, 0, 0], id: 0, followers: 0, coh: 0, tol: .2, in: false, was: false, held: [0, 0], al: 0, aim: 0, hand: 0, tune: new Float32Array(7), go: [0, 0, -1], off: 0, step: 0 };
     this.hunters = [0, 1].map(k => ({ on: 0, p: [150, 130, -120], v: [0, 0, 20], u: [0, 1, 0], mode: 'wait', t: 0, wait: 5, target: -1, phase: k, flap: .4, fold: 0, bouts: 0, maxBouts: 3, tries: 0, k })); this.falcon = this.hunters[0]; this.falcon.caught = -1;
   }
   // columns of warm air wander slowly and breathe, a few minutes to a life
@@ -90,27 +91,36 @@ export class Flock {
   step(stride = 3) {
     const o = this.o, P = this.pilot; this.t += DT; o.t = this.t; o.tick = this.tick;
     if (!o.roost) this.mind(DT); this.flyFalcon(DT); if (this.warm.length) this.air(DT);
-    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will;
+    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && P.hand > 0 && !P.id) this.help(o);
     this.x.step(this.tick % stride, stride, DT); this.tick++; if (this.tick % stride === 0) this.checks = this.stats.pairs * 60 / stride; // distances worked out per second, over a full pass
     P.pull[0] = this.stats.plx; P.pull[1] = this.stats.ply; P.pull[2] = this.stats.plz;
     if (P.i >= 0 && !this.dead[P.i]) this.listen(DT); if (o.pon && !this.dead[P.i]) this.flyPilot(DT); else P.coh *= .97; o.sync = o.pon ? sstep(.45, 1, P.coh) : 0;
   }
   // How well you fly with your seven: each one's heading against yours, and whether you are close enough to feel them.
-  // Being carried along is pleasant (up to three quarters); flying it yourself is better.
+  // The ring on the screen is this same rule: your bird is inside it when your heading is within RING of theirs.
   listen(dt) {
     const P = this.pilot, i = P.i, I = i * 3, v = this.v, s = hypot(v[I], v[I + 1], v[I + 2]) + 1e-5, fx = v[I] / s, fy = v[I + 1] / s, fz = v[I + 2] / s, T = P.tune; let x = 0, y = 0, z = 0, n = 0, m = 0;
     for (let q = 0; q < 7; q++) { const j = this.nb[i * K + q]; let a = 0; if (j >= 0 && !this.dead[j]) { const J = j * 3, w = hypot(v[J], v[J + 1], v[J + 2]) + 1e-5, X = v[J] / w, Y = v[J + 1] / w, Z = v[J + 2] / w; x += X; y += Y; z += Z; n++; const c = Math.acos(clamp(fx * X + fy * Y + fz * Z, -1, 1)); a = exp(-((c / .30) ** 2)); } T[q] += (a - T[q]) * min(1, dt * 5); m += a / 7; }
-    if (n) { const l = hypot(x, y, z) + 1e-5, u = P.pull, g = P.go, k = min(1, dt * 7), d = u[0] * fx + u[1] * fy + u[2] * fz, e = .022; let X = x / l + (u[0] - fx * d) * e, Y = y / l + (u[1] - fy * d) * e * .6, Z = z / l + (u[2] - fz * d) * e; g[0] += (X - g[0]) * k; g[1] += (Y - g[1]) * k; g[2] += (Z - g[2]) * k; }
-    const g = P.go, gl = hypot(g[0], g[1], g[2]) + 1e-5; P.off = Math.acos(clamp((g[0] * fx + g[1] * fy + g[2] * fz) / gl, -1, 1)); const near = sstep(3.6, 1.8, this.d1[i]) * sstep(3, 6, n), hand = P.hand = P.want > .05 ? 1 : max(0, (P.hand || 0) - dt / 7), want = min(m * near * exp(-((P.off / (P.id ? .60 : .34)) ** 2)) + (P.id && P.followers > 60 ? .15 : 0), 1) * (.74 + .26 * sstep(0, .5, hand)); P.aim = want; P.coh = clamp(P.coh + (want > P.coh ? .30 * (want - P.coh) + .10 * (want > .6 ? 1 : 0) : 1.5 * (want - P.coh)) * dt, 0, 1);
+    if (n) { const l = hypot(x, y, z) + 1e-5, u = P.pull, g = P.go, k = min(1, dt * 7), d = u[0] * fx + u[1] * fy + u[2] * fz, e = .05; let X = x / l + (u[0] - fx * d) * e, Y = y / l + (u[1] - fy * d) * e * .6, Z = z / l + (u[2] - fz * d) * e; g[0] += (X - g[0]) * k; g[1] += (Y - g[1]) * k; g[2] += (Z - g[2]) * k; }
+    const g = P.go, gl = hypot(g[0], g[1], g[2]) + 1e-5; P.off = Math.acos(clamp((g[0] * fx + g[1] * fy + g[2] * fz) / gl, -1, 1)); const near = sstep(3.6, 1.8, this.d1[i]) * sstep(3, 6, n), tol = P.tol = this.kind.ring * (P.id ? 1.8 : 1); P.hand = P.want > .05 ? 1 : max(0, (P.hand || 0) - dt / 7);
+    P.in = P.off < tol * (P.in ? 1.12 : 1) && near > .3; const want = P.in ? near * (.88 + .12 * m) : 0; P.aim = want; P.coh = clamp(P.coh + (want > P.coh ? .20 * (want - P.coh) + .06 : .55 * (want - P.coh)) * dt, 0, 1); // inside the ring it builds, about five seconds to come into tune; outside it drains
   }
   // how much of the flock is flying the way you are
   inStep() { const P = this.pilot, I = P.i * 3, v = this.v, s = hypot(v[I], v[I + 1], v[I + 2]) + 1e-5, fx = v[I] / s, fy = v[I + 1] / s, fz = v[I + 2] / s; let c = 0; for (let i = 0; i < this.n; i++) { if (this.dead[i]) continue; const J = i * 3, X = v[J], Y = v[J + 1], Z = v[J + 2], d = X * fx + Y * fy + Z * fz; if (d > 0 && d * d > .90 * (X * X + Y * Y + Z * Z)) c++; } return c - 1; }
+  // A steady hand on the shoulder. Until you are in tune, steering anywhere near the ring's way carries you in, so a late hand does not swing past it.
+  // Once you are in tune it holds you there through small slips, and lets go when you pull and keep pulling: that is leading.
+  help(o) {
+    const P = this.pilot, I = P.i * 3, v = this.v, s = hypot(v[I], v[I + 1], v[I + 2]) + 1e-5, x = v[I] / s, y = v[I + 1] / s, z = v[I + 2] / s, h = hypot(x, z) + 1e-5, g = P.go, l = hypot(g[0], g[1], g[2]) + 1e-5; let ex = (g[2] * x - g[0] * z) / h / l, ey = (g[1] * h - (g[0] * x + g[2] * z) * y / h) / l; if (g[0] * x + g[1] * y + g[2] * z < 0) ex = ex < 0 ? -1 : 1;
+    const e = hypot(ex, ey) + 1e-5, m = hypot(P.x, P.y), H = P.held, a = DT / .6; if (P.in && !P.was) H[0] = H[1] = 0; P.was = P.in; H[0] += (P.x - H[0]) * a; H[1] += (P.y - H[1]) * a;
+    const al = P.al = m > .02 ? max(0, (P.x * ex + P.y * ey) / (m * e)) : 0, tuned = sstep(.5, .8, P.coh), k = HELP * min(1, P.hand * 2) * ((1 - tuned) * max(al * sstep(.02, .2, m), 1 - sstep(1.5, 3.5, e / P.tol)) + tuned * (1 - sstep(.22, .42, hypot(H[0], H[1])))), G = min(2.6, 1 / e);
+    o.px += (ex * G - o.px) * k; o.py += (ey * G - o.py) * k; o.pwill += (max(P.will, .85 * (1 - .5 * P.alone)) - P.will) * k;
+  }
   // Leaning gently and steadily is convincing. Jerking about is not.
   flyPilot(dt) {
     const P = this.pilot, i = P.i, I = i * 3, v = this.v, vl = hypot(v[I], v[I + 1], v[I + 2]) + 1e-5, w = P.want * min(1, hypot(P.x, P.y));
     const rx = -v[I + 2] / vl, rz = v[I] / vl; let dx = v[I] / vl + rx * P.x * 1.1, dy = v[I + 1] / vl + P.y * .7, dz = v[I + 2] / vl + rz * P.x * 1.1;
     const jerk = hypot(P.x - (P.lx || 0), P.y - (P.ly || 0)) / dt; P.lx = P.x; P.ly = P.y; P.steady += (exp(-jerk * .25) - P.steady) * min(1, dt * 2.5);
-    P.conv = clamp(P.conv + (w > .10 ? .52 * Math.sqrt(w) * P.steady * (.55 + .85 * P.coh) : -1.1) * dt, 0, 1); P.alone += ((this.nn[i] < 5 || this.d1[i] > 3.2 ? 1 : 0) - P.alone) * min(1, dt * 1.5);
+    P.conv = clamp(P.conv + (w > .10 && (P.id || P.coh > .5 && P.al < .5 && hypot(P.held[0], P.held[1]) > .2) ? .52 * Math.sqrt(w) * P.steady * (.55 + .85 * P.coh) : -1.1) * dt, 0, 1); P.alone += ((this.nn[i] < 5 || this.d1[i] > 3.2 ? 1 : 0) - P.alone) * min(1, dt * 1.5);
     if (P.conv > .32) { P.id = this.suggest([i], dx, clamp(dy, -.6, .6), dz, min(1, .25 + P.conv), 'you', P.id); P.followers = this.reached[P.id & 63]; }
     else if (P.conv <= .02 && P.id) { this.last = this.follow(P.id); P.id = 0; P.followers = 0; }
   }
