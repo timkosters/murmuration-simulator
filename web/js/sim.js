@@ -16,7 +16,7 @@ export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13
 
 const LEASH = globalThis.LEASH_K ?? [1.5, 2.6, .6, .15, .45]; // the gap to the nearest bird where you start to bank back and where it is all you do (metres), how firmly, and the angle from the others' heading where your pull starts to fade and is gone (radians)
 const G_ = globalThis.GAME_K ?? {}; // the game of staying in tune, all in one place
-const GAME = { free: 1.7, grip: .55, gap: 5.5, gapMin: 2.6, turn: .35, turnMax: .8, tight: .28, over: 24, drain: .42, lead: 14, ...G_ };
+const GAME = { fill: .13, base: .048, free: 1.7, grip: .55, gap: 5.5, gapMin: 2.6, turn: .35, turnMax: .8, tight: .28, over: 24, drain: .42, lead: 14, ...G_ };
 const HELP = .8; // how firm the steadying hand is, 0 to 1
 export class Flock {
   constructor(seed = 7, bird = 'starling', place) {
@@ -45,7 +45,7 @@ export class Flock {
     }
     Object.assign(this.stats, { cx: 0, cy: hy, cz: 0, vx: 0, vy: 0, vz: -12 * V, nnd: 1.1, live: n, polar: 1 });
     this.t = 0; this.tick = 0; this.auto = 1; this.nextIdea = 2; this.ideaId = 0; this.ideas = new Map(); this.last = null;
-    this.pilot = { i: -1, on: false, x: 0, y: 0, will: 0, conv: 0, steady: 0, alone: 0, pull: [0, 0, 0], id: 0, followers: 0, coh: 0, tol: .2, in: false, was: false, held: [0, 0], al: 0, aim: 0, hand: 0, tune: new Float32Array(7), still: 0, push: 0, cue: 0, cueT: -9, last: 0, hold: 0, best: 0, next: 4, led: 0, lost: 0, go: [0, 0, -1], off: 0, step: 0 };
+    this.pilot = { i: -1, on: false, x: 0, y: 0, will: 0, conv: 0, steady: 0, alone: 0, pull: [0, 0, 0], id: 0, followers: 0, coh: 0, tol: .2, in: false, was: false, held: [0, 0], al: 0, aim: 0, hand: 0, tune: new Float32Array(7), solo: 0, still: 0, push: 0, cue: 0, cueT: -9, last: 0, hold: 0, best: 0, next: 4, led: 0, lost: 0, go: [0, 0, -1], off: 0, step: 0 };
     this.hunters = [0, 1].map(k => ({ on: 0, p: [150, 130, -120], v: [0, 0, 20], u: [0, 1, 0], mode: 'wait', t: 0, wait: 5, target: -1, phase: k, flap: .4, fold: 0, bouts: 0, maxBouts: 3, tries: 0, k })); this.falcon = this.hunters[0]; this.falcon.caught = -1;
   }
   // columns of warm air wander slowly and breathe, a few minutes to a life
@@ -100,7 +100,7 @@ export class Flock {
   step(stride = 3) {
     const o = this.o, P = this.pilot; this.t += DT; o.t = this.t; o.tick = this.tick;
     if (!o.roost) this.mind(DT); this.flyFalcon(DT); this.brace(DT); if (this.warm.length) this.air(DT);
-    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && !this.dead[P.i]) { this.swerve(DT); this.loosen(o); } if (o.pon && P.hand > 0 && !P.id) this.help(o); if (o.pon && !this.dead[P.i]) this.leash(o);
+    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && !this.dead[P.i]) { this.swerve(DT); this.loosen(o); } if (o.pon && P.hand > 0 && !P.id && P.solo <= 0) this.help(o); if (o.pon && !this.dead[P.i]) this.leash(o);
     this.x.step(this.tick % stride, stride, DT); this.tick++; if (this.tick % stride === 0) this.checks = this.stats.pairs * 60 / stride; // distances worked out per second, over a full pass
     P.pull[0] = this.stats.plx; P.pull[1] = this.stats.ply; P.pull[2] = this.stats.plz;
     if (P.i >= 0 && !this.dead[P.i]) this.listen(DT); if (o.pon && !this.dead[P.i]) this.flyPilot(DT); else P.coh *= .97; o.sync = o.pon ? sstep(.45, 1, P.coh) : 0;
@@ -112,7 +112,7 @@ export class Flock {
     for (let q = 0; q < 7; q++) { const j = this.nb[i * K + q]; let a = 0; if (j >= 0 && !this.dead[j]) { const J = j * 3, w = hypot(v[J], v[J + 1], v[J + 2]) + 1e-5, X = v[J] / w, Y = v[J + 1] / w, Z = v[J + 2] / w; x += X; y += Y; z += Z; n++; const c = Math.acos(clamp(fx * X + fy * Y + fz * Z, -1, 1)); a = exp(-((c / .30) ** 2)); } T[q] += (a - T[q]) * min(1, dt * 5); m += a / 7; }
     if (n) { const l = hypot(x, y, z) + 1e-5, u = P.pull, g = P.go, k = min(1, dt * 7), d = u[0] * fx + u[1] * fy + u[2] * fz, e = .05; let X = x / l + (u[0] - fx * d) * e, Y = y / l + (u[1] - fy * d) * e * .6, Z = z / l + (u[2] - fz * d) * e; g[0] += (X - g[0]) * k; g[1] += (Y - g[1]) * k; g[2] += (Z - g[2]) * k; }
     const g = P.go, gl = hypot(g[0], g[1], g[2]) + 1e-5; P.off = Math.acos(clamp((g[0] * fx + g[1] * fy + g[2] * fz) / gl, -1, 1)); const near = sstep(3.6, 1.8, this.d1[i]) * sstep(3, 6, n), tol = P.tol = this.kind.ring * (P.id ? 1.8 - .8 * sstep(3, GAME.lead, P.led) : max(1 - GAME.tight * sstep(5, GAME.over, P.hold), 1 + .8 * P.push)); P.hand = P.want > .05 ? 1 : max(0, (P.hand || 0) - dt / 7);
-    P.in = P.off < tol * (P.in ? 1.12 : 1) && near > .3; const want = P.in ? near * (.88 + .12 * m) * (1 - .5 * (P.id && P.want > .05 && P.led < GAME.lead ? 0 : sstep(3, 6, P.still))) : 0; P.aim = want; P.coh = clamp(P.coh + (want > P.coh ? .20 * (want - P.coh) + .06 : GAME.drain * (want - P.coh)) * dt, 0, 1); // inside the ring it builds, about five seconds to come into tune; outside it drains, and with nobody steering it never fills
+    P.in = P.off < tol * (P.in ? 1.12 : 1) && near > .3; if (P.solo > 0) P.solo -= dt; const want = P.in && P.solo <= 0 ? near * (.88 + .12 * m) * (1 - .5 * (P.id && P.want > .05 && P.led < GAME.lead ? 0 : sstep(3, 6, P.still))) : 0; P.aim = want; P.coh = clamp(P.coh + (want > P.coh ? GAME.fill * (want - P.coh) + GAME.base : GAME.drain * (want - P.coh)) * dt, 0, 1); // inside the ring it builds, about seven seconds to full coherence; outside it drains, and with nobody steering it never fills
   }
   // how much of the flock is flying the way you are
   inStep() { const P = this.pilot, I = P.i * 3, v = this.v, s = hypot(v[I], v[I + 1], v[I + 2]) + 1e-5, fx = v[I] / s, fy = v[I + 1] / s, fz = v[I + 2] / s; let c = 0; for (let i = 0; i < this.n; i++) { if (this.dead[i]) continue; const J = i * 3, X = v[J], Y = v[J + 1], Z = v[J + 2], d = X * fx + Y * fy + Z * fz; if (d > 0 && d * d > .90 * (X * X + Y * Y + Z * Z)) c++; } return c - 1; }
