@@ -14,6 +14,7 @@ const ST = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'polar', 'nnd', 'alarm', 'turn',
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
+const LEASH = globalThis.LEASH_K ?? [1.5, 2.6, .6, .15, .45]; // the gap to the nearest bird where you start to bank back and where it is all you do (metres), how firmly, and the angle from the others' heading where your pull starts to fade and is gone (radians)
 const HELP = .8; // how firm the steadying hand is, 0 to 1
 export class Flock {
   constructor(seed = 7, bird = 'starling', place) {
@@ -91,7 +92,7 @@ export class Flock {
   step(stride = 3) {
     const o = this.o, P = this.pilot; this.t += DT; o.t = this.t; o.tick = this.tick;
     if (!o.roost) this.mind(DT); this.flyFalcon(DT); if (this.warm.length) this.air(DT);
-    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && P.hand > 0 && !P.id) this.help(o);
+    o.pi = P.i; o.pon = P.on && P.i >= 0 ? 1 : 0; o.px = P.x; o.py = P.y; o.pwill = P.will; if (o.pon && P.hand > 0 && !P.id) this.help(o); if (o.pon && !this.dead[P.i]) this.leash(o);
     this.x.step(this.tick % stride, stride, DT); this.tick++; if (this.tick % stride === 0) this.checks = this.stats.pairs * 60 / stride; // distances worked out per second, over a full pass
     P.pull[0] = this.stats.plx; P.pull[1] = this.stats.ply; P.pull[2] = this.stats.plz;
     if (P.i >= 0 && !this.dead[P.i]) this.listen(DT); if (o.pon && !this.dead[P.i]) this.flyPilot(DT); else P.coh *= .97; o.sync = o.pon ? sstep(.45, 1, P.coh) : 0;
@@ -114,6 +115,17 @@ export class Flock {
     const e = hypot(ex, ey) + 1e-5, m = hypot(P.x, P.y), H = P.held, a = DT / .6; if (P.in && !P.was) H[0] = H[1] = 0; P.was = P.in; H[0] += (P.x - H[0]) * a; H[1] += (P.y - H[1]) * a;
     const al = P.al = m > .02 ? max(0, (P.x * ex + P.y * ey) / (m * e)) : 0, tuned = sstep(.5, .8, P.coh), k = HELP * min(1, P.hand * 2) * ((1 - tuned) * max(al * sstep(.02, .2, m), 1 - sstep(1.5, 3.5, e / P.tol)) + tuned * (1 - sstep(.22, .42, hypot(H[0], H[1])))), G = min(2.6, 1 / e);
     o.px += (ex * G - o.px) * k; o.py += (ey * G - o.py) * k; o.pwill += (max(P.will, .85 * (1 - .5 * P.alone)) - P.will) * k;
+  }
+  // You can pull as hard as you like, and the others get time to come with you. The further your heading swings from theirs, the less more pull adds,
+  // and if a gap opens to the nearest bird you bank back toward your seven.
+  leash(o) {
+    const P = this.pilot, i = P.i, I = i * 3, v = this.v, p = this.p, h = hypot(v[I], v[I + 2]) + 1e-5, s = hypot(h, v[I + 1]) + 1e-5; let r = sstep(LEASH[0], LEASH[1], this.d1[i]);
+    const bank = (x, y, z) => { const l = hypot(x, y, z) + 1e-5, f = (x * v[I] + z * v[I + 2]) / h / l, e = (z * v[I] - x * v[I + 2]) / h / l; return [f < 0 ? e < 0 ? -1 : 1 : clamp(e * 2, -1, 1), clamp((y / l - v[I + 1] / s) * 2, -1, 1)]; };
+    const g = bank(...P.go), away = -(o.px * g[0] + o.py * g[1]), a = away > 0 ? sstep(LEASH[3], LEASH[4], P.off) : 0; o.px += (g[0] - o.px) * a; o.py += (g[1] - o.py) * a;
+    if (r <= 0) return; let x = 0, y = 0, z = 0, n = 0;
+    for (let q = 0; q < 7; q++) { const j = this.nb[i * K + q]; if (j >= 0 && !this.dead[j]) { const J = j * 3; x += p[J] + v[J] * .8 - p[I]; y += p[J + 1] + v[J + 1] * .8 - p[I + 1]; z += p[J + 2] + v[J + 2] * .8 - p[I + 2]; n++; } }
+    if (!n) { const S = this.stats; x = S.cx - p[I]; y = S.cy - p[I + 1]; z = S.cz - p[I + 2]; }
+    const b = bank(x, y, z); o.px += (b[0] - o.px) * r; o.py += (b[1] - o.py) * r; o.pwill += (LEASH[2] - o.pwill) * r;
   }
   // Leaning gently and steadily is convincing. Jerking about is not.
   flyPilot(dt) {
