@@ -44,16 +44,18 @@
 
 <nav id="zoom" role="slider" tabindex="0" aria-label="How many birds you are" aria-valuemin="1" aria-valuemax="10000"><div class="rail"></div><div class="ticks"></div><div id="knob"><span id="count">1</span></div></nav>
 
+<button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="bar"><i></i><i></i></button>
 <div id="bar">
  <div class="grp">
   <button id="falcon" title="Send the falcon (F)"><svg viewBox="0 0 24 24"><path d="M12 5.2c.8 1 1.1 2 1.1 3.200 3.300-.3 6.400.6 9.400 3.200-3.200-.5-5.700-.2-8.400 1.300l-.9 3.200 1.500 2.900H9.300l1.500-2.900-.9-3.200C7.200 11.400 4.700 11.100 1.500 11.600c3-2.600 6.100-3.500 9.400-3.200 0-1.200.3-2.200 1.100-3.200z"/></svg><span>Send falcon</span></button>
   <label id="sun" title="Move the evening along"><span id="clock">15:47</span><input id="el" type="range" min="0" max="100" value="20" aria-label="Time of evening"></label>
  </div>
  <div class="grp">
+  <button id="all">Be the whole flock</button>
   <button id="hangar" title="Choose another bird (B)"><span>Birds</span></button>
   <button id="maths" title="Show the working (M)"><span>Working</span></button>
   <button id="snd" title="Sound (X)"><span>Sound</span></button>
-  <button id="help" title="How to play (H)"><span>?</span></button>
+  <button id="help" title="How to play (H)"><span class="q">?</span><span class="w">How to fly</span></button>
  </div>
 </div>
 
@@ -63,7 +65,7 @@
   <h2>How to fly</h2>
   <div class="cols"><section><h3>As one bird</h3><p>Move the mouse, or use the arrow keys or WASD. On a phone, drag. The blue ring shows where your seven nearest birds are heading, so it slides away whenever they turn.</p><p>Turn the way it moves until your bird is inside, and stay in. While you are inside, the ring fills with gold and the wings and the music fall into step. Outside, it drains. Each of the seven is one voice in the chord.</p><p>Staying in is the hard part. The seven swerve, a little sooner and harder the longer you hold on, and the ring slowly tightens. Arrows show which way they are breaking. Stop steering and you lose coherence.</p><p>Once it is all gold you have full coherence, and you can lead. Press and hold the mouse, hold the space bar, or hold the Lead button on a phone. Now the ring stays with you, and the flock goes where you steer.</p><p>Leading spends the gold. Let go and you are following again: the ring moves with the seven, and staying inside fills it back up.</p></section>
   <section><h3>As the flock</h3><p>Stroke across the birds. You whisper to about two dozen, and the turn passes from bird to bird.</p><p>Press and hold still to draw them in. Let go and they bloom. The space bar does the same.</p><p>A hunter turns up every minute or two. Send falcon calls it in sooner. It takes birds that are alone at the edge, so the flock closes up and dark waves run through it. If you are flying, stay in the crowd or it can take you.</p></section></div>
-  <h3>In between</h3><p>Scroll down, pinch in or drag the scale on the right to go from one bird to ten thousand. Scroll up to come back. Right-drag to look around.</p>
+  <h3>In between</h3><p><span class="mouse">Scroll down or drag the scale on the right to go from one bird to ten thousand. Scroll up to come back. Right-drag to look around.</span><span class="finger">Pinch in to go from one bird to ten thousand. Spread two fingers to come back.</span></p>
   <h3>What is real here</h3><p>Each bird watches its seven nearest neighbours, as measured over Rome by Ballerini and colleagues in 2008. The flight physics follow Hildenbrandt, Carere and Hemelrijk's 2010 model, and turns travel at the speeds Attanasi and colleagues filmed in 2014. Dunlin pass a turn on faster than they could react to it, as Potts found in 1984, and budgerigars dodge to the right, as Schiffner and colleagues found in 2016. The other settings are our estimates for each bird.</p><p>The marsh and every range of hills come from map data, down to Kilimanjaro on the savanna’s horizon. The music, and wings beating in time around you, are ours.</p>
   <p class="cr">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: Mapzen Terrain Tiles, with data from the UK Environment Agency, SRTM, Geoscience Australia and others. Set in B612, the typeface Airbus made for cockpits.</p>
   <form method="dialog"><button>Back to the air</button></form>
