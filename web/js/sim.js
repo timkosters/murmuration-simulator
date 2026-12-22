@@ -131,7 +131,7 @@ export class Flock {
   // Leading spends the gold in the ring. Staying inside while you follow fills it again.
   take(dt) {
     const P = this.pilot; if (!P.press) P.fresh = true;
-    if (!P.lead && P.press && P.fresh && P.on2 && P.coh > .8 && P.wind > .28) { P.lead = true; P.fresh = false; P.led++; P.conv = max(P.conv, .4); }
+    if (!P.lead && P.press && P.fresh && P.on2 && P.in && P.wind > .28) { P.lead = true; P.fresh = false; P.led++; P.conv = max(P.conv, .4); }
     else if (P.lead && (!P.press || P.wind <= 0)) { P.lead = false; P.next = 1.6; }
     P.wind = clamp(P.wind + (P.lead ? -dt / GAME.lead : !P.on2 ? dt : P.in ? dt / GAME.refill : 0), 0, 1); P.mine = clamp(P.mine + (P.lead ? dt * 5 : -dt / .9), 0, 1);
   }
