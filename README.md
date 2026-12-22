@@ -17,12 +17,31 @@
 
 ![A starling banking over the marsh](docs/one-bird.jpg)
 
+## How to fly
+
+You start as one bird. For the first five seconds you just fly.
+
+1. **Get in the ring.** A blue ring shows where your seven nearest birds are heading, and it slides away whenever they turn. Steer until your bird is inside.
+2. **Reach full coherence.** While you stay inside, the ring fills with gold and the wings, light and music fall into step.
+3. **Lead.** Press and hold, and the flock goes where you steer. Leading spends the gold.
+4. **Let go to follow.** The ring moves with the seven again, and staying inside fills it back up. Drift out, or stop steering, and you lose coherence.
+
+Hunters turn up on their own every minute or two, after a ten second warning. They take birds that are alone at the edge, so stay in the crowd.
+
 ## Controls
 
-- **As one bird:** steer towards the pointer, or use the arrow keys. The blue ring is where your seven neighbours are going. Fly into it and stay there.
-- **As the flock:** stroke across the birds to turn them. Press and hold, or hold space, to draw them in.
-- **In between:** scroll, pinch or drag the scale on the right. Right-drag to look around.
-- **Keys:** `1` one bird, `7` your neighbours, `0` everyone, `Tab` swap, `F` hunter, `B` birds, `M` the working, `S` sound (in the flock view), `C` hide the controls, `H` help.
+| | Mouse and keyboard | Phone and tablet |
+| --- | --- | --- |
+| Steer your bird | Move the mouse, arrow keys or WASD | Drag |
+| Lead | Hold the mouse button or the space bar | Hold the Lead button |
+| Go from one bird to the whole flock | Scroll, or drag the scale on the right | Pinch in; spread two fingers to come back |
+| Turn the flock | Stroke across the birds | Stroke across the birds |
+| Draw the flock in | Press and hold, or hold the space bar | Press and hold |
+| Look around | Right-drag | |
+
+On a phone, the hunter, time of day, birds, sound and help are behind the menu button at the top right.
+
+**Keys:** `1` one bird, `7` your neighbours, `0` everyone, `Tab` swap, `F` hunter, `B` birds, `M` the working, `X` sound, `C` hide the controls, `H` help.
 
 ## Run it yourself
 
