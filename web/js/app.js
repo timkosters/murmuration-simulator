@@ -1,0 +1,189 @@
+// Murmuration Simulator. One bird at one end, ten thousand at the other, and you anywhere between.
+import * as T from '../vendor/three.module.js';
+import { Gfx } from './gfx.js';
+import { World, U, ahead } from './world.js';
+import { Birds } from './birds.js';
+import { Flock, DT, K, N } from './sim.js';
+import { Rig } from './camera.js';
+import { Threads } from './threads.js';
+import { Sound } from './sound.js';
+import { Hud } from './hud.js';
+import { Whole } from './whole.js';
+import { BIRDS, PLACES, HUNTERS } from './kinds.js';
+const { min, max, abs, hypot, exp, PI, sin, cos, pow, round, floor } = Math, cl = (x, a, b) => min(b, max(a, x)), ss = (a, b, x) => { x = cl((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const AMBER = [1, .56, .20], ICE = [.42, .70, 1], GOLD = [1, .80, .50];
+
+export class App {
+  constructor(view, { film = false, seed = 5 } = {}) {
+    const coarse = this.coarse = matchMedia('(pointer:coarse)').matches; this.low = !film && (coarse || (navigator.hardwareConcurrency || 8) <= 4); this.film = film;
+    this.gfx = new Gfx(view, { film, low: this.low }); this.w = new World(this.gfx); this.f = new Flock(seed); this.b = new Birds(this.w, this.f); this.th = new Threads(this.w, film ? 24000 : 3600); this.rig = new Rig(this.f); this.snd = new Sound();
+    this.el = 1.1; this.elTo = null; this.acc = 0; this.time = 0; this.rate = 1; this.dusk = .0042; this.maths = 0; this.mathsOn = false; this.lean = { x: 0, y: 0, will: 0 }; this.gather = { on: false, k: 0, x: 0, y: 0, z: 0, bloom: 0 }; this.stroke = null; this.threadK = 1; this.events = []; this.mode = 'title'; this.live = N; this.black = 0; this.simCost = 3; this.stride = 3; this.seen = new Int32Array(N); this.mark = 0; this.follow = 0; this.wings = []; this.adapt = 1; this.beats = 0; this.tuned = 0; this.whole = new Whole(this); this.pk = 0; this.shot = { a: 0, side: 1, t: 0 };
+  }
+  async load(cb) { let n = 0; await Promise.all([this.w.load(() => cb && cb(++n / 12)), this.b.load().then(() => cb && cb(++n / 12))]); this.b.dress(this.f.kind, this.f.hunter); this.w.setSun(this.el); this.warm(); this.f.pilot.i = this.pick(); this.rig.jump(); }
+  // another bird, in its own country, with its own hunter
+  async become(bird, { warm = 3, place = BIRDS[bird].home, el } = {}) {
+    const f = this.f, my = this.turn = (this.turn || 0) + 1; await this.w.ready(place); if (my !== this.turn) return false; const P0 = f.pilot; f.become(bird, place, 5 + Object.keys(BIRDS).indexOf(bird)); Object.assign(P0, { on: false }); this.w.show(place); this.b.dress(f.kind, f.hunter); this.el = el ?? PLACES[place].start; this.elTo = null; this.w.setSun(this.el); this.night = false; Object.assign(this.gather, { on: false, k: 0, bloom: 0 }); this.stroke = null; this.lean.x = this.lean.y = this.lean.will = 0; this.whole.C = null; this.tuned = 0; this.warm(warm); for (let q = 0; ; q++) { f.pilot.i = this.pick(); const b = this.frame(); if (b.e < 34 || q > 7) { this.shot.a = b.a; this.shot.t = 0; break; } this.warm(.6); } this.rig.jump(); return true;
+  }
+  warm(s = 4) { const k = round(s / DT); this.sun(); for (let i = 0; i < k; i++) this.f.step(this.stride); }
+  sun() { const o = this.f.o, s = U.uSun.value; o.sunx = s.x; o.suny = s.y; o.sunz = s.z; }
+  emit(k, d) { for (const e of this.events) e(k, d); }
+  // somewhere inside, a little behind the middle, so there is a flock ahead of you
+  pick(ray) {
+    const f = this.f, S = f.stats, sp = hypot(S.vx, S.vy, S.vz) + 1e-3; let best = 0, bs = -1e9;
+    for (let i = 0; i < f.n; i++) { if (f.dead[i]) continue; const I = i * 3, x = f.p[I] - S.cx, y = f.p[I + 1] - S.cy, z = f.p[I + 2] - S.cz, al = (x * S.vx + y * S.vy + z * S.vz) / sp; let s = -abs(al + 12) * .02 - hypot(x, y, z) * .008 - abs(f.edge[i] - .3) * 1.2 - abs(f.d1[i] - 1.1) * .5 + y * .02; if (ray) s = -this.offRay(ray, f.p[I], f.p[I + 1], f.p[I + 2]) - f.edge[i] * 2; if (s > bs) { bs = s; best = i; } }
+    return best;
+  }
+  offRay(r, x, y, z) { const a = x - r.o.x, b = y - r.o.y, c = z - r.o.z, t = a * r.d.x + b * r.d.y + c * r.d.z; return t < 0 ? 1e6 : hypot(a - r.d.x * t, b - r.d.y * t, c - r.d.z * t); }
+  ray(nx, ny) { const c = this.gfx.cam, a = new T.Vector3(nx, ny, -1).applyMatrix4(c.projectionMatrixInverse).applyMatrix4(c.matrixWorld), d = a.sub(c.position).normalize(); return { o: c.position.clone(), d }; }
+  project(x, y, z) { const c = this.gfx.cam, v = new T.Vector3(x, y, z).applyMatrix4(c.matrixWorldInverse); if (v.z > -.02) return null; v.applyMatrix4(c.projectionMatrix); return [v.x * .5 + .5, .5 - v.y * .5]; }
+
+  // ---- being the flock: a whisper to the few birds under your hand
+  whisper(nx, ny, dx, dy, id = 0, count = 24) {
+    const f = this.f, r = this.ray(nx, ny), a = []; for (let i = 0; i < f.n; i++) { if (f.dead[i]) continue; const I = i * 3, q = this.offRay(r, f.p[I], f.p[I + 1], f.p[I + 2]); if (q < 26) a.push([q + .03 * hypot(f.p[I] - r.o.x, f.p[I + 1] - r.o.y, f.p[I + 2] - r.o.z), i]); }
+    if (a.length < 4) return 0; a.sort((p, q) => p[0] - q[0]); const list = a.slice(0, count).map(e => e[1]), e = this.gfx.cam.matrixWorld.elements, l = hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const x = e[0] * dx + e[4] * dy, y = cl(e[1] * dx + e[5] * dy, -.55, .55), z = e[2] * dx + e[6] * dy; f.auto = 0; this.autoIn = 7; this.told = list; this.toldAt = this.time; return f.suggest(list, x, y, z, 1, 'you', id);
+  }
+  hold(on, nx = 0, ny = 0) { const g = this.gather, S = this.f.stats; if (on) { const r = this.ray(nx, ny), d = hypot(S.cx - r.o.x, S.cy - r.o.y, S.cz - r.o.z), t = r.d; g.x = r.o.x + t.x * d; g.y = cl(r.o.y + t.y * d, this.f.kind.hy * .55, this.f.kind.set.ceil - 15); g.z = r.o.z + t.z * d; if (hypot(g.x - S.cx, g.y - S.cy, g.z - S.cz) > 90) { const k = 90 / hypot(g.x - S.cx, g.y - S.cy, g.z - S.cz); g.x = S.cx + (g.x - S.cx) * k; g.y = S.cy + (g.y - S.cy) * k; g.z = S.cz + (g.z - S.cz) * k; } } else if (g.on && g.k > .25) { g.bloom = min(1, g.k * 1.2); this.emit('bloom'); } g.on = on; }
+
+  step() { // one tick of physics, 60 a second
+    const f = this.f, P = f.pilot, o = f.o, g = this.gather; this.sun();
+    const bird = this.rig.z < .30 && this.mode === 'play'; P.on = bird; P.x += (this.lean.x - P.x) * .16; P.y += (this.lean.y - P.y) * .16; P.want = bird ? this.lean.will : 0; P.will += (P.want * (1 - .82 * P.alone) - P.will) * .12; // the further out you are, the less you can refuse them
+    g.k += ((g.on ? 1 : 0) - g.k) * (g.on ? .022 : .10); g.bloom *= .982; o.gk = g.k * 1.5 - g.bloom * .55; o.spacing = f.kind.spacing * (1 - .30 * g.k + .67 * g.bloom); if (g.k > .01 || g.bloom > .02) { if (!g.on) { const S = f.stats; g.x += (S.cx - g.x) * .05; g.y += (S.cy - g.y) * .05; g.z += (S.cz - g.z) * .05; } o.gx = g.x; o.gy = g.y; o.gz = g.z; }
+    if (this.autoIn > 0) { this.autoIn -= DT; f.auto = 0; if (this.autoIn <= 0) { f.auto = 1; f.nextIdea = 2; } }
+    { // dark: they gather over the thickest reed and go down one after another; light again: they all come up
+      const n = this.night = this.el < (this.night ? -3.5 : -4.05); if (n && !o.roost && P.i >= 0) f.quirk[P.i] = .93; o.wake = n ? 0 : 1; o.roost = n ? min(1, o.roost + (hypot(f.stats.cx - f.place.roost[0], f.stats.cz - f.place.roost[1]) < 95 || o.roost > .02 ? .00052 * (f.place.fall || 1) : 0)) : max(0, o.roost - .02); const k = n ? .012 : .004; const R = f.place.roost; o.hx += ((n ? R[0] : 0) - o.hx) * k; o.hz += ((n ? R[1] : 0) - o.hz) * k; o.hy += ((n ? R[2] : f.kind.hy) - o.hy) * k; }
+    const t0 = this.film ? 0 : performance.now(); f.step(this.stride); if (!this.film) this.simCost += (performance.now() - t0 - this.simCost) * .02; this.time += DT;
+    const c = f.falcon.caught; if (c >= 0) { f.falcon.caught = -1; if (c === P.i) { this.emit('taken'); this.black = 1; P.i = this.pick(); P.conv = 0; P.id = 0; this.rig.jump(); } else this.emit('caught', c); }
+  }
+  tick(dt) { // advance real time; draw() then shows the moment between two physics steps
+    dt = min(dt, .1); this.acc += dt * this.rate * (1 - .86 * this.pk); let k = 0; while (this.acc >= DT && k++ < 5) { this.step(); this.acc -= DT; } if (this.acc > DT) this.acc = 0; const lead = this.lead = this.acc - DT;
+    if (this.elTo != null) { this.el += (this.elTo - this.el) * (1 - exp(-dt * 2.2)); if (abs(this.elTo - this.el) < .004) this.elTo = null; } else if (this.mode === 'play') this.el = max(-5, this.el - this.dusk * dt * (this.el < -3 ? 1.6 : 1)); if (abs(this.el - this.w.el) > .002) this.w.setSun(this.el);
+    this.maths += ((this.mathsOn ? 1 : 0) - this.maths) * (1 - exp(-dt * 5)); this.black = max(0, this.black - dt * .7); const P = this.f.pilot, R = this.rig;
+    if (P.i < 0 || this.f.dead[P.i] === 1) P.i = this.pick(); if (this.f.falcon.on && this.f.falcon.mode === 'stoop') { const F = this.f.falcon.p, I = P.i * 3, d = hypot(F[0] - this.f.p[I], F[1] - this.f.p[I + 1], F[2] - this.f.p[I + 2]); if (d < 16) R.shake = max(R.shake, 1 - d / 16); }
+    R.update(dt, P.i, lead); this.hangar(dt);
+    { const s = U.uSun.value, F = R.fwd, h = hypot(F.x, F.z) + 1e-4, q = (F.x * s.x + F.z * s.z) / h, a = 1 + .62 * ss(.45, -.55, q) * (1 - .5 * R.z) + .30 * ss(-.12, -.6, F.y); this.adapt += (a - this.adapt) * (1 - exp(-dt * 1.1)); } // the pupil opens as you turn away from the sun
+    this.follow += (min(1, Math.log10(1 + P.followers) / 4) - this.follow) * (1 - exp(-dt * 2));
+  }
+  // the hangar: your bird in slow motion, seen from close by, with its own country behind it
+  heading() { const I = this.f.pilot.i * 3, v = this.f.v; return Math.atan2(v[I], -v[I + 2]); }
+  frame() { const s = U.uSun.value, sun = Math.atan2(s.x, -s.z), h = this.heading(), w = this.f.place.shot * PI / 180, d = a => Math.atan2(sin(a), cos(a)); let best = null; for (const side of [-1, 1]) { const a = sun + side * w, q = abs(d(a - h)) * 180 / PI, e = abs(q - 62); if (!best || e < best.e) best = { a, side, e }; } return best; }
+  hangar(dt) {
+    const S = this.shot, to = this.mode === 'pick' ? 1 : 0; this.pk += cl(to - this.pk, -dt / 1.5, dt / 1.5); if (this.pk < .001) return; const R = this.rig, k = ss(0, 1, this.pk), f = this.f, I = f.pilot.i * 3, z = f.kind.size; S.t += dt; const h = this.heading(), d = Math.atan2(sin(S.a - h), cos(S.a - h)), want = h + (d < 0 ? -1 : 1) * (62 + 16 * sin(S.t * .16)) * PI / 180, e = Math.atan2(sin(want - S.a), cos(want - S.a)); S.a += e * (1 - exp(-dt * .35));
+    const wide = innerWidth > innerHeight, D = (wide ? .92 : 1.25) * Math.pow(z, .9), up = .035 + .06 * sin(S.t * .13), V = (x, y, z) => new T.Vector3(x, y, z), P = V(f.p[I] + f.v[I] * this.lead, f.p[I + 1] + f.v[I + 1] * this.lead, f.p[I + 2] + f.v[I + 2] * this.lead), E = P.clone().add(V(sin(S.a), up, -cos(S.a)).multiplyScalar(D)); E.y = max(E.y, 1.2);
+    const F = P.clone().sub(E).normalize(); R.pos.lerp(E, k); R.fwd.lerp(F, k).normalize(); R.up.lerp(V(0, 1, 0), k).normalize(); R.fov += (34 - R.fov) * k;
+  }
+  // light threads out from you: your seven, their sevens, and on
+  weave() {
+    const th = this.th, f = this.f, P = f.pilot, z = this.rig.z, lead = this.lead; th.begin(); const k = this.threadK * (1 - ss(.30, .62, z)), tn = ss(.55, 1, f.pilot.coh) * (1 - ss(.02, .12, z)), wide = max(this.maths * .75, ss(.035, .16, z), .44 * tn); if (k > .01 && this.mode === 'play' && !f.dead[P.i]) {
+      const id = ++this.mark, seen = this.seen, p = f.p, v = f.v; let ring = [P.i]; seen[P.i] = id; const hops = 1 + wide * 5.2, pl = f.pilot.pull, pull = min(1, hypot(pl[0], pl[1], pl[2]) / 26), eye = this.rig.pos, a = [0, 0, 0], b = [0, 0, 0]; const at = (i, o) => { const I = i * 3; o[0] = p[I] + v[I] * lead; o[1] = p[I + 1] + v[I + 1] * lead; o[2] = p[I + 2] + v[I + 2] * lead; return o; };
+      for (let h = 0; h < hops && ring.length; h++) { const next = [], w = cl(hops - h, 0, 1), first = h === 0; for (const i of ring) { at(i, a); for (let q = 0; q < f.nn[i]; q++) { const j = f.nb[i * K + q]; if (j < 0) continue; const nw = seen[j] !== id; if (nw) { seen[j] = id; next.push(j); } else if (!first) continue; at(j, b); const d = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), strain = cl(abs(d - 1.15) * .8, 0, 1), dc = hypot(b[0] - eye.x, b[1] - eye.y, b[2] - eye.z);
+        const al = first ? (.30 + .55 * strain + .30 * pull) * (1 - .25 * q / 7) : .34 / (1 + h * .55), idea = f.id[j] === f.id[i] && f.ic[j] > .12 && f.id[j] > 0 && f.ideas.get(f.id[j])?.kind === 'you'; const m = first ? f.pilot.tune[q] * f.pilot.coh : tn, c = idea ? AMBER : m > .02 ? [ICE[0] + (GOLD[0] - ICE[0]) * m, ICE[1] + (GOLD[1] - ICE[1]) * m, ICE[2] + (GOLD[2] - ICE[2]) * m] : ICE; th.add(a[0], a[1], a[2], b[0], b[1], b[2], first ? .0016 + .0016 * strain : .0012, al * w * min(1, dc * 1.6), c[0], c[1], c[2], first ? min(1, strain * 1.3 + pull * .35) : .5); } } ring = next; if (th.n >= th.cap - 8) break; }
+    }
+    th.end(k * .85 * (1 + 1.3 * tn) / this.ex);
+  }
+  // birds that have taken up your idea catch the light for a moment
+  glow() { const f = this.f, P = f.pilot; let id = P.id; if (!id || this.rig.z > .3) { id = 0; for (const o of f.ideas.values()) if (o.kind === 'you' && f.t - o.t < 9) id = o.id; } this.b.glowId = id; this.b.glowT = f.t; const I = P.i * 3, y = this.rig.z < .34 && this.mode === 'play' ? ss(.45, 1, P.coh) * (1 - ss(.2, .34, this.rig.z)) : 0; U.uYou.value.set(f.p[I], f.p[I + 1], f.p[I + 2], y); }
+  get ex() { return this.w.exposure * this.adapt; }
+  draw(sub = 0, dst = 0, seed) {
+    const R = this.rig, g = this.gfx; g.time = this.time + (this.lead || 0); g.place(R.pos, R.fwd, R.up, R.fov, this.jx || 0, this.jy || 0, R.sx, R.sy); this.weave(); this.glow(); { const W = this.w.now.warm, f = this.f, o = f.o, l = hypot(o.windx, o.windz); if (W) f.warm.forEach((h, k) => W[k]?.set(h.x, h.z, h.r, h.now)); if (l) U.uGust.value.set(o.windx / l, o.windz / l, l + 4, (f.t - this.time) * (l + 4)); } U.uGlow.value = .9 / this.ex; this.b.update(R.pos, this.lead || 0, -1, this.low ? .7 : 1); g.scene(this.w, this.b, [this.th.o]);
+    if (dst) return; g.finish(g.rt, { ex: this.ex, seed: seed ?? (this.time * 977) % 991, dark: this.black, fade: 1 - .97 * ss(0, .7, this.black) }); this.whole.draw(this.frameDt || 1 / 60, this.low ? 3 : 2);
+  }
+  // what a microphone at the camera would hear
+  hear() {
+    const f = this.f, P = f.pilot, R = this.rig, S = f.stats, I = P.i * 3, e = this.gfx.cam.matrixWorld.elements, W = this.wings; W.length = 0; for (let q = 0; q < 7; q++) { const j = f.nb[P.i * K + q]; if (j < 0) continue; const J = j * 3, x = f.p[J] - R.pos.x, y = f.p[J + 1] - R.pos.y, z = f.p[J + 2] - R.pos.z, d = hypot(x, y, z) + .1; W.push({ pan: cl((x * e[0] + y * e[1] + z * e[2]) / d, -1, 1), near: 1 / (1 + d * d * .8), amp: .15 + f.flap[j], rate: .92 + .2 * f.quirk[j] + .25 * f.al[j] }); } W.push({ pan: 0, near: .22, amp: f.flap[P.i], rate: 1 });
+    { let d = f.phase[P.i] - (this.ph0 ?? 0); if (d < -300) d += 628.3185; if (d > 0 && d < 30) this.beats += d / (2 * PI); this.ph0 = f.phase[P.i]; } const bird = this.mode !== 'play' ? 0 : 1 - ss(.22, .55, R.z), dc = hypot(R.pos.x - S.cx, R.pos.y - S.cy, R.pos.z - S.cz); this.snd.tick({ z: R.z, speed: hypot(f.v[I], f.v[I + 1], f.v[I + 2]), turn: S.turn, alarm: min(1, S.alarm * 2 + (R.z < .3 ? f.al[P.i] : 0)), wings: W, beats: this.beats, coh: bird * P.coh + (1 - bird) * ss(.50, .96, S.polar), tune: Array.from(P.tune, (a, q) => bird * a + (1 - bird) * (.35 + .65 * ss(.45 + .05 * q, .92, S.polar))), follow: this.follow, lean: hypot(P.x, P.y) * P.will, loud: 1.4 / (1 + dc / 140) * (1 - .75 * P.alone * (1 - ss(.1, .4, R.z))) });
+  }
+}
+
+// ------------------------------------------------------------------ the page itself
+export async function play() {
+  const $ = i => document.getElementById(i), view = $('view'), app = window.MS = new App(view), { f, rig } = app, hud = new Hud($('hud'), $('dial'), app), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  if (calm) rig.calm = true; let dpr = min(devicePixelRatio || 1, app.low ? 1.25 : 2, Math.sqrt((app.low ? 1.6e6 : 4.6e6) / (innerWidth * innerHeight))); const fit = () => { app.gfx.size(innerWidth, innerHeight, dpr); rig.far = 128 * (.55 + .45 * f.kind.size) * min(1.65, max(1, 1.12 * innerHeight / innerWidth)); hud.size(innerWidth, innerHeight); }; fit(); addEventListener('resize', fit);
+  // a page left in the background keeps quiet, and a phone that took the sound away gives it back on the next touch
+  const wake = () => { const c = app.snd.c; if (c && app.snd.on && c.state !== 'running' && !document.hidden) c.resume?.(); }; addEventListener('pointerdown', wake); document.addEventListener('visibilitychange', () => { if (document.hidden) app.snd.c?.suspend?.(); else wake(); });
+  addEventListener('keydown', () => document.body.classList.add('keys')); addEventListener('pointerdown', () => document.body.classList.remove('keys'));
+  view.addEventListener('webglcontextlost', e => { e.preventDefault(); const s = $('say'); s.textContent = 'The picture was lost. Reload the page to fly again.'; s.classList.add('on'); app.mode = 'lost'; });
+  rig.z = rig.zt = 1; app.mode = 'title'; { const wide = innerWidth > innerHeight; rig.sx = wide ? .34 : 0; rig.sy = wide ? .10 : .42; } const fly = $('fly'); await app.load(p => { fly.style.setProperty('--p', p); fly.lastElementChild.textContent = `${(round(p * 100) * 100).toLocaleString('en-GB')} arriving`; }); fly.disabled = false; fly.lastElementChild.textContent = 'Choose your bird'; $('shade').classList.add('off'); fly.focus({ preventScroll: true });
+
+  // --- captions: one short line at a time, only when it helps
+  const say = $('say'), said = new Set(); let sayT = 0, sayZ = false; const tell = (s, t = 5, once) => { sayZ = rig.zt > .4; if (once && said.has(once)) return; if (once) said.add(once); say.textContent = s; say.classList.add('on'); sayT = t; };
+  const shade = $('shade'), go = $('go'), body = document.body, wait = ms => new Promise(r => setTimeout(r, manual ? 0 : ms)), manual = location.hash === '#manual';
+  const begin = () => { if (app.mode === 'play' || go.disabled) return; app.mode = 'play'; body.classList.remove('picking'); body.classList.add('on'); rig.zt = rig.z = 0; app.snd.start(); snd.setAttribute('aria-pressed', 'true'); const at0 = app.turn; setTimeout(() => { if (app.turn === at0) tell(app.coarse ? 'The blue ring is where your seven are going. Drag towards it.' : 'The blue ring is where your seven are going. Steer into it.', 9, 'lean'); }, 3800); };
+
+  // --- the hangar: pick a bird, and with it a place, a hunter and the weather
+  const list = $('birds'), rows = {}; for (const k in BIRDS) {
+    const B = BIRDS[k], P = PLACES[B.home], H = HUNTERS[P.hunter], b = document.createElement('button'), s = document.createElement('strong'), m = document.createElement('span'), inr = document.createElement('span'), t = document.createElement('p'), dl = document.createElement('dl'); b.className = 'b'; b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.k = k; s.textContent = B.name; m.className = 'more'; t.textContent = B.line;
+    const row = (n, v, bar) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = n; dd.textContent = v; if (bar != null) { dd.className = 'm'; dd.style.setProperty('--v', round(bar * 100) + '%'); dd.append(document.createElement('i')); } dl.append(dt, dd); };
+    row('Cruise', `${round(B.set.V0 * 2.237)} mph`, B.set.V0 / 17); row('Hardest turn', `${(B.set.lim / 9.81).toFixed(1)} g`, B.set.lim / 29); row('Wingbeats', `${round(B.set.beat)} a second`, B.set.beat / 17); row('Turns spread', B.turn); row('Home', P.name); row('In the air', P.air); row('Hunted by', `${H.name}. ${H.how}`); inr.append(t, dl); m.append(inr); b.append(s, m); b.onclick = () => choose(k); list.append(b); rows[k] = b;
+  }
+  const mark = k => { for (const q in rows) { rows[q].setAttribute('aria-checked', q === k); rows[q].tabIndex = q === k ? 0 : -1; } }; mark('starling');
+  const choose = async k => {
+    if (k === f.bird && app.mode === 'pick') return; mark(k); rows[k].focus({ preventScroll: true }); const my = choose.n = (choose.n || 0) + 1; go.disabled = true; go.lastElementChild.textContent = 'Flying there'; app.snd.dim?.(true); shade.classList.remove('off'); await wait(480); if (my !== choose.n) return;
+    try { if (!await app.become(k)) return; } catch (e) { console.error(e); go.lastElementChild.textContent = 'Could not load. Try again'; go.disabled = false; mark(f.bird); shade.classList.add('off'); return; }
+    if (my !== choose.n) return; app.snd.place(f.place.song); for (const q of ['tune', 'lead', 'came', 'many', 'step', 'flock', 'out', 'lift', 'gust', 'roost']) said.delete(q); night = 0; bF.lastElementChild.textContent = f.hunter.short; bF.title = `Send the hunter: ${f.hunter.name.toLowerCase()} (F)`; app.snd.dim?.(false); fit(); mark(k); shade.classList.add('off'); go.disabled = false; go.lastElementChild.textContent = 'Take off'; };
+  const pick = async () => { if (app.mode === 'pick') return; app.snd.start(); snd.setAttribute('aria-pressed', 'true'); shade.classList.remove('off'); await wait(420); app.mode = 'pick'; app.pk = 1; app.hold(false); app.stroke = null; app.lean.x = app.lean.y = app.lean.will = 0; say.classList.remove('on'); if (app.mathsOn) work(); rig.zt = rig.z = 0; body.classList.remove('on'); body.classList.add('picking'); mark(f.bird); f.pilot.on = false; const b = app.frame(); app.shot.a = b.a; rig.jump(); shade.classList.add('off'); go.focus({ preventScroll: true }); if (!pick.ahead) { pick.ahead = 1; app.w.late.then(ahead).catch(() => { }); } };
+  fly.onclick = pick; go.onclick = begin; $('hangar').onclick = pick;
+  $('pick').addEventListener('keydown', e => { const q = Object.keys(rows), i = q.findIndex(k => rows[k].getAttribute('aria-checked') === 'true'), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); choose(q[(i + d + q.length) % q.length]); } else if (e.key === 'Enter' && e.target.dataset.k === f.bird) { e.preventDefault(); begin(); } });
+
+  // --- zoom: how many birds you are
+  const zoom = $('zoom'), knob = $('knob'), ticks = zoom.querySelector('.ticks'); [[1, '10,000'], [.75, '1,000'], [.5, '100'], [.2113, '7'], [0, '1']].forEach(([p, l]) => { const y = (1 - p) * 100, i = document.createElement('i'), s = document.createElement('span'); i.style.top = s.style.top = y + '%'; s.textContent = l; ticks.append(i, s); });
+  const setZ = z => { z = cl(z, 0, 1); if (rig.zt > .6 && z <= .6 && rig.z > .75) f.pilot.i = app.pick(ptr.in && ptr.type === 'mouse' ? app.ray(ptr.nx, ptr.ny) : null); rig.zt = z; };
+  const zy = e => { const r = zoom.getBoundingClientRect(); setZ(1 - (e.clientY - r.top) / r.height); }; zoom.addEventListener('pointerdown', e => { zoom.setPointerCapture(e.pointerId); zoom.drag = 1; zy(e); }); zoom.addEventListener('pointermove', e => zoom.drag && zy(e)); zoom.addEventListener('pointerup', () => { zoom.drag = 0; });
+  zoom.addEventListener('keydown', e => { if (e.key === 'ArrowUp') { setZ(rig.zt + .1); e.preventDefault(); e.stopPropagation(); } if (e.key === 'ArrowDown') { setZ(rig.zt - .1); e.preventDefault(); e.stopPropagation(); } });
+  addEventListener('wheel', e => { if (app.mode !== 'play' || $('how').open) return; e.preventDefault(); setZ(rig.zt + cl(e.deltaY * (e.deltaMode ? 18 : 1), -90, 90) * .0011); }, { passive: false });
+
+  // --- your hand
+  const ptr = { nx: 0, ny: 0, in: false, down: false, type: 'mouse', x: 0, y: 0 }, touch = new Map(); let pinch = null, look = null; const keys = new Set(); hud.ptr = ptr;
+  const at = e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.nx = e.clientX / innerWidth * 2 - 1; ptr.ny = 1 - e.clientY / innerHeight * 2; ptr.in = true; ptr.type = e.pointerType; ptr.t = app.time; };
+  view.addEventListener('pointerdown', e => {
+    if (app.mode !== 'play') return; view.setPointerCapture(e.pointerId); at(e); touch.set(e.pointerId, [e.clientX, e.clientY]); if (touch.size === 2) { const [a, b] = [...touch.values()]; pinch = { d: hypot(a[0] - b[0], a[1] - b[1]), z: rig.zt, x: (a[0] + b[0]) / 2, yaw: rig.yaw }; app.stroke = null; app.hold(false); ptr.down = false; return; }
+    if (e.button === 2 || e.button === 1) { look = { x: e.clientX, y: e.clientY, yaw: rig.yaw, pitch: rig.pitch }; return; } ptr.down = true; ptr.x0 = e.clientX; ptr.y0 = e.clientY; ptr.t0 = app.time; if (rig.z > .42) app.stroke = { pts: [[e.clientX, e.clientY, app.time]], id: 0, last: app.time, still: app.time, far: 0 };
+  });
+  view.addEventListener('pointermove', e => {
+    if (touch.has(e.pointerId)) touch.set(e.pointerId, [e.clientX, e.clientY]); if (pinch && touch.size === 2) { const [a, b] = [...touch.values()], d = hypot(a[0] - b[0], a[1] - b[1]); setZ(pinch.z - Math.log(d / pinch.d) * .42); rig.yaw = pinch.yaw - ((a[0] + b[0]) / 2 - pinch.x) * .25; return; }
+    if (look) { if (rig.z < .4) { rig.panTo = (e.clientX - look.x) * .006; rig.tiltTo = -(e.clientY - look.y) * .005; } else { rig.yaw = look.yaw - (e.clientX - look.x) * .22; rig.pitch = cl(look.pitch + (e.clientY - look.y) * .28, 0, 90); } return; }
+    at(e); const s = app.stroke; if (s && ptr.down) { const L = s.pts[s.pts.length - 1], d = hypot(e.clientX - L[0], e.clientY - L[1]); if (d > 5) { s.pts.push([e.clientX, e.clientY, app.time]); s.far += d; if (s.pts.length > 60) s.pts.shift(); if (s.far > 24) s.still = app.time; if (app.gather.on && s.far > 60) app.hold(false);
+      if (!app.gather.on && s.far > 26 && app.time - s.last > .10) { const B = s.pts[max(0, s.pts.length - 6)]; s.id = app.whisper(ptr.nx, ptr.ny, e.clientX - B[0], B[1] - e.clientY, s.id) || s.id; s.last = app.time; if (s.id) { hud.watch(s.id); if (!s.sung) { s.sung = 1; app.snd.note(2, .8); } } } } }
+  });
+  const up = e => { touch.delete(e.pointerId); if (touch.size < 2) pinch = null; look = null; rig.panTo = rig.tiltTo = 0; if (app.stroke) { app.hold(false); app.stroke.end = app.time; hud.trail = app.stroke; app.stroke = null; } ptr.down = false; if (e.pointerType !== 'mouse') ptr.in = false; }; view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up); view.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('pointerleave', () => { ptr.in = false; }); view.addEventListener('pointerleave', () => { if (!ptr.down) ptr.in = false; });
+
+  // --- buttons and keys
+  const wholeB0 = $('whole'), snd = $('snd'), bF = $('falcon'), bM = $('maths'), el = $('el'), how = $('how'); snd.setAttribute('aria-pressed', 'false'); const falcon = () => { if (f.falcon.on) return; f.callFalcon(rig.z < .4 ? 1.6 : 1, 3); tell(rig.z < .4 ? f.hunter.warn : f.hunter.watch, 6); }; bF.onclick = falcon;
+  const work = () => { app.mathsOn = !app.mathsOn; bM.setAttribute('aria-pressed', app.mathsOn); $('work').classList.toggle('on', app.mathsOn); }; bM.onclick = work; const mute = () => { if (!app.snd.c) app.snd.start(); else app.snd.mute(); snd.setAttribute('aria-pressed', app.snd.on); }; snd.onclick = mute; wholeB0.onclick = () => setZ(1); $('help').onclick = () => (how.showModal(), how.scrollTop = 0);
+  el.addEventListener('input', () => { const [E0, E1] = f.place.el; app.elTo = E0 + (E1 - E0) * el.value / 100; }); el.addEventListener('change', () => el.blur());
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || how.open) return; const k = e.key.toLowerCase(); if (app.mode !== 'play') return; if (k.startsWith('arrow') && document.activeElement === el) return; keys.add(k); if (k === ' ') { e.preventDefault(); if (!e.repeat && rig.z > .42) app.hold(true, 0, .1); } if (e.repeat) return;
+    if (k === 'f') falcon(); if (k === 'b') pick(); if (k === 'm') work(); if (k === 's' && !e.shiftKey && rig.z > .42) mute(); if (k === 'h' || k === '?') (how.showModal(), how.scrollTop = 0); if (k === 'tab') { e.preventDefault(); setZ(rig.zt < .5 ? 1 : 0); } if (k === '1') setZ(0); if (k === '7') setZ(.2113); if (k === '0') setZ(1); if (k === 'c') document.body.classList.toggle('clean'); if (k === 'i') app.info = !app.info;
+  }); addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === ' ') app.hold(false); }); addEventListener('blur', () => { keys.clear(); app.hold(false); });
+  app.events.push((k) => { if (k === 'taken') tell(`The ${f.hunter.n > 1 ? 'falcons' : f.hunter.short.toLowerCase()} took you. You are another bird now, 1 of ${f.stats.live.toLocaleString('en-GB')}.`, 7); if (k === 'caught' && rig.z > .4) tell(`It took one. ${f.stats.live.toLocaleString('en-GB')} left.`, 4); if (k === 'bloom') app.snd.note(0, 1); });
+
+  // --- the loop
+  const birdUI = $('bird'), flockUI = $('flock'), who = $('who'), whol = $('whol'), foll = $('foll'), folll = $('folll'), state = $('state'), wholeB = $('whole'), turned = $('turned'), turnedl = $('turnedl'), clock = $('clock'), lift = $('lift'); const ft = []; const this_ = {}; let stepN = 0, last = performance.now(), slow = 0, fast = 0, uiT = 0, topN = 0, night = 0;
+  const loop = now => {
+    if (!manual) requestAnimationFrame(loop); const raw = (now - last) / 1000; last = now; if (document.hidden) return; const dt = max(0, min(raw, .1));
+    // hand to wings
+    const L = app.lean; let kx = (keys.has('arrowright') || keys.has('d') ? 1 : 0) - (keys.has('arrowleft') || keys.has('a') ? 1 : 0), ky = (keys.has('arrowup') || keys.has('w') ? 1 : 0) - (keys.has('arrowdown') || keys.has('s') ? 1 : 0);
+    if (rig.z > .42 && (kx || ky)) { rig.yaw += kx * dt * 40; rig.pitch = cl(rig.pitch + ky * dt * 30, 0, 90); }
+    if (kx || ky) { L.x += (kx * .8 - L.x) * min(1, dt * 4); L.y += (ky * .8 - L.y) * min(1, dt * 4); L.will = .85; }
+    else if (ptr.in && !look && (ptr.type === 'mouse' || ptr.down)) { let x, y; if (ptr.type === 'mouse') { x = ptr.nx * 1.25; y = ptr.ny * 1.25; } else { x = (ptr.x - ptr.x0) / 90; y = -(ptr.y - ptr.y0) / 90; } const m = hypot(x, y), d = m < .14 ? 0 : min(1, (m - .14) / .86); L.x = m ? x / m * d : 0; L.y = m ? y / m * d : 0; L.will = d ? (ptr.type !== 'mouse' ? .8 : ptr.down ? 1 : .62) : 0; }
+    else { L.x *= exp(-dt * 4); L.y *= exp(-dt * 4); L.will = 0; }
+    { const tt = app.mode === 'title' ? 1 : 0, pp = app.mode === 'pick' ? 1 : 0, wide = innerWidth > innerHeight, k = pp && app.pk === 1 && !this_.placed ? 1 : min(1, dt * .9); this_.placed = pp; rig.sx += (wide ? .34 * tt + .30 * pp : 0) * k - rig.sx * k; rig.sy += (wide ? .10 * tt : .42 * tt + .50 * pp) * k - rig.sy * k; } rig.pan += ((rig.panTo || 0) - rig.pan) * min(1, dt * 7); rig.tilt += ((rig.tiltTo || 0) - rig.tilt) * min(1, dt * 7); if (rig.z > .5 && !calm && !look) rig.yaw += dt * .55;
+    const s = app.stroke; if (s && ptr.down && !app.gather.on && app.time - s.still > .38) app.hold(true, ptr.nx, ptr.ny); if (app.gather.on && ptr.down) app.hold(true, ptr.nx, ptr.ny);
+    app.frameDt = dt; app.whole.k += ((app.whole.to || 0) - app.whole.k) * min(1, dt * 7); app.tick(dt); app.draw(); app.hear(); hud.draw(dt); if (app.info) { ft.push(raw * 1000); if (ft.length > 240) ft.shift(); }
+    // keep it smooth: give up pixels before frames
+    if (app.mode === 'play' || now > 6000) { if (raw > 1 / 42) slow++; else if (raw < 1 / 52) fast++; if (slow + fast > 90) { if (slow > 34 && dpr > .62) { dpr = max(.6, dpr * .8); fit(); } slow = fast = 0; } }
+    // words and numbers, ten times a second
+    if ((sayT -= dt) < 0 || sayZ !== rig.zt > .4) say.classList.remove('on'); if ((uiT -= dt) > 0) return; uiT = .1; const bird = rig.z < .34 && app.mode === 'play', P = f.pilot; document.body.classList.toggle('flocking', !bird); birdUI.classList.toggle('on', bird);
+    const n = round(pow(10, 4 * rig.z)), live = f.stats.live; whol.textContent = `of ${live.toLocaleString('en-GB')}`; who.textContent = n < 2 ? '1' : n; if (P.id) topN = P.followers; else if (P.conv < .02) topN *= .9; if (bird) { const lead = !!P.id && topN > 7, m = lead ? topN - 1 : f.inStep(); stepN += (m - stepN) * (lead ? 1 : .25); foll.textContent = round(cl(stepN, 0, live - 1)).toLocaleString('en-GB'); foll.parentNode.classList.toggle('live', lead); folll.textContent = lead ? 'following you' : 'flying your way'; const c = P.coh, s = P.alone > .7 ? 'On your own' : lead && topN > 300 ? 'Leading' : c > .80 ? 'In tune' : c > .45 ? 'Falling into step' : P.off > .5 ? 'Pulling away' : 'Listening'; if (state.textContent !== s) state.textContent = s; birdUI.classList.toggle('tuned', c > .80); }
+    { const on = app.mode === 'play' && rig.z < .5 && rig.zt < .6; wholeB.classList.toggle('on', on); if (on || app.whole.k > .01) { const b = wholeB.getBoundingClientRect(), D = app.gfx.dpr, w = round(b.width * D), h = round(b.height * D); app.whole.rect = { x: round(b.left * D), y: app.gfx.H - round(b.top * D) - h, w, h, rad: 12 * D, css: b }; } app.whole.to = on ? 1 : 0; }
+    knob.style.top = (1 - rig.zt) * 100 + '%'; zoom.setAttribute('aria-valuenow', n);
+    { const up = f.stats.rise, g = f.stats.kick, s = bird && up > .8 ? `Rising air, +${(up * 2.237).toFixed(0)} mph` : bird && g > 2.2 ? 'Gust' : ''; if (s) lift.textContent = s; lift.classList.toggle('on', !!s); if (bird && up > 2.2) tell('Warm air. Stay inside the column and it carries you up for free.', 6, 'lift'); if (bird && g > 4) tell('A gust off the sea. Lean into it, or slide with the flock.', 5, 'gust'); }
+    if (P.coh > .5 && say.textContent.startsWith('Out of step')) sayT = min(sayT, 0);
+    if (bird && P.coh > .62) tell('That is falling into step. Stay with the ring.', 4, 'step'); if (bird && P.coh > .84) { tell('In tune. Hear it? You are one flock now.', 6, 'tune'); if (said.has('tune') && sayT < -5) tell('Now lean away from the ring, slowly, and hold it. They will come with you.', 8, 'lead'); } if (bird && said.has('tune') && P.coh < .25 && P.alone < .5) tell('Out of step. Find the blue ring again.', 4, 'lost' + floor(app.time / 40)); if (bird && P.id && topN > 60) tell('They feel you. Keep it steady and more will come.', 5, 'came'); if (bird && topN > 5000) tell('The whole flock is turning because you leaned.', 6, 'many'); if (bird && P.alone > .7) tell('You have flown out of the flock. Let go and it will draw you back.', 4, 'alone' + floor(app.time / 25)); if (!bird && rig.z > .6 && rig.zt > .6 && app.mode === 'play') tell('Now you are the flock. Stroke across it, or press and hold.', 8, 'flock'); if (bird && said.has('came') && sayT < -14) tell('Scroll out to become the whole flock.', 6, 'out');
+    const w = hud.report(); flockUI.classList.toggle('on', !bird && !!w && app.mode === 'play'); if (w) { w.reached = min(w.reached, live); turned.textContent = w.reached.toLocaleString('en-GB'); turnedl.textContent = w.reached >= live * .97 ? `turned. You told ${w.told} birds, ${w.took.toFixed(1)} seconds ago.` : `have turned. You told ${w.told}.`; }
+    // sunset at Ham Wall on 21 December is two minutes past four
+    const [E0, E1] = f.place.el, mins = f.place.sunset - (app.el + .83) / f.place.perHour * 60, t = `${floor(mins / 60)}:${String(floor(mins % 60)).padStart(2, '0')}`; if (app.info && ft.length > 60) { const q = [...ft].sort((a, b) => a - b); $('where').textContent = `${(1000 / (ft.reduce((a, b) => a + b) / ft.length)).toFixed(0)} fps, worst 1% ${q[floor(q.length * .99)].toFixed(0)} ms, physics ${app.simCost.toFixed(1)} ms, ${app.gfx.W} x ${app.gfx.H}, near ${app.b.count.join(' ')}`; } else if (clock.textContent !== t) { clock.textContent = t; $('where').textContent = `${f.place.name}, 21 December, ${t}`; } if (document.activeElement !== el) el.value = (app.el - E0) / (E1 - E0) * 100; bF.setAttribute('aria-pressed', !!f.falcon.on); if (app.mathsOn) hud.rows($('rows'));
+    if (f.o.roost > .02 && app.night) tell(f.place.night, 9, 'roost'); if (f.stats.land > live * .97 && !night) { night = 1; tell('Asleep. Drag the evening back to call them up again.', 10); } if (night && !app.night) { night = 0; said.delete('roost'); }
+  }; if (manual) app.loop = loop; else requestAnimationFrame(loop); app.ready = true;
+}
+if (document.getElementById('fly')) play().catch(e => { console.error(e); const b = document.getElementById('fly'), p = document.querySelector('#title p'); document.getElementById('shade').style.opacity = .5; if (p) p.textContent = 'This needs a browser with WebGL 2 and WebAssembly. A recent Chrome, Safari, Edge or Firefox on a computer or phone will do.'; if (b) b.remove(); });

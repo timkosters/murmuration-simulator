@@ -1,0 +1,19 @@
+{
+  "name": "murmuration-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Fly as one of ten thousand birds at sunset, then pull back and steer the whole murmuration.",
+  "homepage": "https://www.timourkosters.com/explorations/murmuration-simulator",
+  "type": "module",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "node tools/serve.mjs web",
+    "build": "node tools/build.mjs",
+    "preview": "node tools/serve.mjs dist",
+    "flock": "bash core/build.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+art/out/
+art/map/out/
+*.npy
+__pycache__/
+.DS_Store
+.wrangler/
